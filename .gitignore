@@ -32,3 +32,6 @@ site/
 
 # 发布机本机口令登记（含明文口令，勿提交/外发）
 publish_private.json
+
+# 本机个性化配置（launcher 首次运行自动创建；含发布服务器等私有信息，勿入库）
+config.json

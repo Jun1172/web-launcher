@@ -3,9 +3,9 @@
     "host": "127.0.0.1",
     "port": 8000,
     "title": "WebLauncher",
-    "version": "1.1.5",
-    "released": "2026-11-05T16:08:00",
-    "changelog": "优化后台启动的方案"
+    "version": "1.1.6",
+    "released": "2026-11-27T12:23:00",
+    "changelog": "新增分组口令解锁私有分组；布局编辑勾选即时生效；修复商店解锁请求失败"
   },
   "ui": {
     "show_window_buttons": true,
@@ -26,5 +26,7 @@
     "packages_dir": "packages",
     "wheels_python": "3.11"
   },
-  "store_codes": []
+  "store_codes": [
+    "ZYrDg-vZ6bO7va9TTSWaZht_58sc_m9-"
+  ]
 }

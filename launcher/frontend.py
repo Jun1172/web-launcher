@@ -39,17 +39,26 @@ EMOJI_FONTFACE = (
 FONT_STACK = '"EmojiFallback", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif'
 
 # 主题注册表：id → {name, swatch}。
-# 已冻结为单一主题：模板文件仍在 themes/ 下，但只注册 tech-dark，
-# 避免为没人切换的皮肤支付维护成本。需要新主题时再在此恢复注册。
+# 新增主题 = 在 themes/ 加 <id>.html + 在此注册一项。
+# swatch 是前端主题按钮的预览色块（CSS background 值）。
 THEMES = {
     "tech-dark": {"name": "深空靛蓝", "swatch": "linear-gradient(135deg,#05070d,#6078ff)"},
+    "aurora-pro": {"name": "深空青", "swatch": "linear-gradient(135deg,#04090c,#2dc8be)"},
+    "light-simple": {"name": "晨雾浅灰", "swatch": "linear-gradient(135deg,#f4f6fa,#5a78e6)"},
+    "light-warm": {"name": "冰川浅蓝", "swatch": "linear-gradient(135deg,#eef7fc,#2879ad)"},
+    "light-mint": {"name": "云雾薰衣草", "swatch": "linear-gradient(135deg,#faf9fd,#7567b8)"},
+    "macos-dock": {"name": "暗夜紫", "swatch": "linear-gradient(135deg,#0a0810,#be8cff)"},
 }
 DEFAULT_THEME = "tech-dark"
 
 # 布局注册表：id → {name, icon}。
-# 已冻结为单一布局，理由同上；layouts/ 下其余模板文件保留但不再注册。
+# 新增布局 = 在 layouts/ 加 <id>.html + 在此注册一项。
+# 每个布局 HTML 须含 __SHARED_CSS__ / __SHARED_JS__ 占位符 + 实现 buildHome()。
 LAYOUTS = {
     "grid": {"name": "九宫格", "icon": "🔲"},
+    "list": {"name": "列表式", "icon": "📋"},
+    "sidebar": {"name": "侧边栏", "icon": "📐"},
+    "metro": {"name": "磁贴", "icon": "🧊"},
 }
 DEFAULT_LAYOUT = "grid"
 

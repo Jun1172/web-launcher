@@ -75,7 +75,7 @@ web-launcher/
 ## 其他说明
 
 - 桌面窗口模式需要 pywebview + WebView2；缺失时自动回退纯 HTTP 模式。
-- 当前 UI 冻结为**九宫格布局 + 深空靛蓝主题**；其余布局/主题模板保留在 `launcher/templates/`，需要时在 `launcher/frontend.py` 恢复注册即可。
+- 桌面支持 **4 种布局**（九宫格 / 列表 / 侧边栏 / 磁贴）× **6 种主题**，在设置里切换；新增主题只需在 `launcher/templates/themes/` 加文件并在 `launcher/frontend.py` 注册。
 - `runtime/`、`wheels/`、`dist/`、构建缓存和日志不属于源码提交内容。
 
 ## License

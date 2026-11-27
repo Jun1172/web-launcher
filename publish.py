@@ -1263,6 +1263,9 @@ def publish_launcher(*, upload: bool, changelog: str = "", build: bool = False, 
         print("❌ config.json 的 launcher.version 未配置，无法发布 launcher 更新")
         return False
     released = CONFIG.get("launcher", {}).get("released", "")
+    # 不带 --changelog 时沿用 config.json 里已有的更新说明，
+    # 避免 zip / index.json 的 changelog 被空串覆盖（远端显示"暂无更新说明"）
+    changelog = changelog or (CONFIG.get("launcher", {}).get("changelog") or "")
     if auto_version:
         try:
             version, released = auto_bump_launcher_version(changelog)

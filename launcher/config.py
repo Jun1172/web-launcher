@@ -329,18 +329,22 @@ def reload_config():
     LAUNCHER_CHANGELOG = LAUNCHER_CFG.get("changelog", "")
     LAUNCHER_RELEASED = LAUNCHER_CFG.get("released", "")
 
-    # 编译态（PyInstaller onefile）：优先读构建时烘焙进 exe 的版本信息
-    # （publish.py 生成 launcher/_version.py 并打入包内），避免版本号跟着
-    # config.json 走 —— exe 已替换而 config 未更新时会显示旧版本、重复升级
+    # 编译态（PyInstaller onefile）：版本号只认构建时烘焙进 exe 的 _version.py
+    # （publish.py 构建前自动生成）。不再回退读 config.json —— 避免老 exe 带着
+    # 旧 config 显示错误版本号、误导用户。开发态（源码运行）仍用 config.json，
+    # 由 zip 更新合并远端 launcher 节来刷新。
     if getattr(sys, "frozen", False):
         try:
             from ._version import VERSION as _bv, RELEASED as _br, CHANGELOG as _bc
         except ImportError:
-            pass
+            # 手动直接跑 spec 没经过 publish.py 时才会缺失；显示 0.0.0 并提示可升级
+            LAUNCHER_VERSION = "0.0.0"
+            LAUNCHER_CHANGELOG = ""
+            LAUNCHER_RELEASED = ""
         else:
-            LAUNCHER_VERSION = _bv or LAUNCHER_VERSION
-            LAUNCHER_RELEASED = _br or LAUNCHER_RELEASED
-            LAUNCHER_CHANGELOG = _bc or LAUNCHER_CHANGELOG
+            LAUNCHER_VERSION = _bv or "0.0.0"
+            LAUNCHER_RELEASED = _br or ""
+            LAUNCHER_CHANGELOG = _bc or ""
 
     REPO_URL = REPO_CFG.get("url", "")
     REPO_AUTH = REPO_CFG.get("auth")

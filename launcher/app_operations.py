@@ -388,6 +388,10 @@ def _update_frozen_repo(meta, progress_cb=None):
         progress_cb(88, "准备替换并重启")
     ok, msg = updater.launch_self_update(new_exe)
     if ok:
+        # 真正自动重启：updater.bat 在等本进程退出。给 HTTP 响应 1.5s 送达 UI
+        # （"更新完成"提示/进度收尾）后强制退出，脚本随即替换 exe 并重新启动。
+        import os as _os
+        threading.Timer(1.5, lambda: _os._exit(0)).start()
         return True, f"已从 Repo 下载 launcher v{meta.get('version', '?')}，程序将自动重启", True
     return False, msg, False
 

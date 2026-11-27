@@ -66,7 +66,7 @@ def _write_windows_updater(current_exe: Path, new_exe: Path) -> Path:
     """生成 Windows updater.bat：等待当前进程退出 → 替换 → 重启。"""
     script = current_exe.parent / "updater.bat"
     current_name = current_exe.name
-    # 获取当前进程 PID（通过 WMIC）
+    my_pid = os.getpid()
     # 注意：cmd.exe 在中文系统按 GBK 解析批处理，.bat 里若混入非 ASCII
     # 中文字符会被按字节切断、误当命令执行（OTA 时静默失败）。因此这里
     # 的注释一律用英文，保证内容为纯 ASCII，任何代码页下都能正确解析。
@@ -75,9 +75,9 @@ setlocal
 set "TARGET={current_exe}"
 set "NEW={new_exe}"
 
-rem wait for the current process to exit (poll)
+rem wait for THIS launcher process (by PID) to exit
 :wait_loop
-tasklist /FI "IMAGENAME eq {current_name}" 2>NUL | find /I "{current_name}" >NUL
+tasklist /FI "PID eq {my_pid}" 2>NUL | find /I "{my_pid}" >NUL
 if %ERRORLEVEL%==0 (
     timeout /t 1 /nobreak >NUL
     goto wait_loop
@@ -90,8 +90,8 @@ rem replace the old version
 if exist "%TARGET%" del /f "%TARGET%"
 move /Y "%NEW%" "%TARGET%"
 
-rem remove the old external config so the new exe releases its bundled config
-if exist "%~dp0config.json" del /f /q "%~dp0config.json"
+rem NOTE: do NOT touch config.json here - it holds user settings
+rem (repo url, store codes). The new exe keeps reading it.
 
 rem delete this updater script itself
 if exist "%~f0" del /f /q "%~f0"
@@ -127,8 +127,7 @@ fi
 mv "$NEW" "$TARGET"
 chmod +x "$TARGET"
 
-# 删除旧配置，让新 exe/程序释放自己的 bundled config.json
-rm -f "$(dirname "$TARGET")/config.json"
+# NOTE: do NOT touch config.json here - it holds user settings
 
 # 清理自身
 rm -f "$0"

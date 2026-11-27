@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>核心流程动画演示</title>
+<style>
+  :root{
+    --bg1:#05070d; --bg2:#0a0f1f;
+    --panel:rgba(24,37,64,.85); --panel-edge:rgba(96,120,255,.25);
+    --text:#f1f5f9; --sub:#94a3b8;
+    --accent:#6078ff; --accent2:#8a9aff;
+    --ok:#34d399; --warn:#fbbf24; --err:#f87171;
+    --mono:"Cascadia Code",Consolas,"Courier New",monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:linear-gradient(160deg,var(--bg1),var(--bg2) 70%);
+    color:var(--text); font-family:"Segoe UI","Microsoft YaHei",sans-serif;
+    padding:24px 20px 48px; min-height:100vh;
+  }
+  .wrap{max-width:920px;margin:0 auto}
+  header{margin-bottom:8px}
+  h1{font-size:22px;letter-spacing:.5px}
+  h1 .badge{font-size:11px;color:var(--accent2);border:1px solid var(--panel-edge);
+    border-radius:99px;padding:2px 10px;vertical-align:3px;margin-left:8px}
+  .lead{color:var(--sub);font-size:13px;margin-top:8px;line-height:1.7}
+  .lead code{font-family:var(--mono);color:var(--accent2);background:rgba(96,120,255,.12);
+    border-radius:4px;padding:1px 5px;font-size:12px}
+
+  .demo{
+    background:var(--panel); border:1px solid var(--panel-edge);
+    border-radius:14px; margin-top:22px; overflow:hidden;
+  }
+  .demo-head{display:flex;align-items:center;gap:10px;padding:14px 18px 4px}
+  .demo-head .ico{font-size:20px}
+  .demo-head h2{font-size:16px;font-weight:600}
+  .demo-head .tip{margin-left:auto;font-size:11px;color:var(--sub)}
+  .demo-body{padding:6px 18px 16px}
+
+  svg.stage{width:100%;height:auto;display:block}
+
+  /* 站点状态 */
+  .station rect{fill:rgba(96,120,255,.08);stroke:rgba(148,163,184,.4);
+    stroke-width:1.2;transition:all .5s ease}
+  .station text{fill:var(--sub);font-size:12px;transition:fill .5s}
+  .station.active rect{fill:rgba(96,120,255,.22);stroke:var(--accent)}
+  .station.active text{fill:var(--text)}
+  .station.done rect{fill:rgba(52,211,153,.10);stroke:rgba(52,211,153,.55)}
+  .station.done text{fill:var(--ok)}
+  .station .stnum{fill:var(--sub);font-size:11px;font-weight:700;transition:fill .5s}
+  .station.done .stnum{fill:var(--ok)}
+  .station.active .stnum{fill:var(--accent2)}
+
+  /* 流动管道 */
+  .pipe{stroke:rgba(148,163,184,.28);stroke-width:2;stroke-dasharray:6 5;
+    transition:stroke .5s}
+  .pipe.flow{stroke:var(--accent);animation:dashmove 1.1s linear infinite}
+  @keyframes dashmove{to{stroke-dashoffset:-11}}
+
+  /* 移动包 */
+  .packet{fill:var(--accent);filter:drop-shadow(0 0 6px rgba(96,120,255,.8));
+    transition:transform .9s cubic-bezier(.45,.05,.35,1)}
+  .packet-trail{fill:rgba(96,120,255,.25);transition:transform .9s cubic-bezier(.45,.05,.35,1)}
+
+  /* 说明区 */
+  .caption{
+    margin-top:12px;min-height:44px;background:rgba(5,7,13,.45);
+    border-left:3px solid var(--accent);border-radius:0 8px 8px 0;
+    padding:10px 14px;font-size:13px;line-height:1.7;color:var(--text);
+  }
+  .caption .step-tag{color:var(--accent2);font-family:var(--mono);font-size:12px;margin-right:8px}
+  .caption code{font-family:var(--mono);color:var(--accent2);font-size:12px}
+
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .chip{
+    font-size:11px;color:var(--sub);background:rgba(96,120,255,.07);
+    border:1px solid rgba(148,163,184,.25);border-radius:99px;
+    padding:3px 11px;cursor:pointer;transition:all .3s;user-select:none;
+  }
+  .chip:hover{border-color:var(--accent);color:var(--text)}
+  .chip.cur{background:rgba(96,120,255,.25);border-color:var(--accent);color:var(--text)}
+  .chip.past{color:var(--ok);border-color:rgba(52,211,153,.4)}
+
+  .ctrl{display:flex;gap:8px;margin-top:10px;align-items:center}
+  .ctrl button{
+    font-size:12px;color:var(--text);background:rgba(96,120,255,.15);
+    border:1px solid var(--panel-edge);border-radius:7px;padding:4px 14px;
+    cursor:pointer;transition:background .3s;
+  }
+  .ctrl button:hover{background:rgba(96,120,255,.3)}
+  .ctrl .speed{font-size:11px;color:var(--sub)}
+  .speed select{
+    background:var(--panel);color:var(--text);border:1px solid rgba(148,163,184,.3);
+    border-radius:6px;padding:2px 6px;font-size:11px;
+  }
+
+  footer{margin-top:26px;color:var(--sub);font-size:12px;line-height:1.8;
+    border-top:1px solid rgba(148,163,184,.15);padding-top:14px}
+  footer code{font-family:var(--mono);color:var(--accent2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>核心流程动画演示<span class="badge">自绘动画 · 无外部依赖</span></h1>
+    <p class="lead">三大核心流程的可视化说明。动画自动播放，点击步骤标签可跳到任意一步；
+      建议先看一遍动画，再对照左侧目录里的文字说明书。</p>
+  </header>
+
+  <!-- ═══════════════ 演示 1：应用发布 ═══════════════ -->
+  <div class="demo" id="demo1">
+    <div class="demo-head">
+      <span class="ico">📦</span><h2>应用发布：从 app 目录到商店上架</h2>
+      <span class="tip">python publish.py apps/user/hello</span>
+    </div>
+    <div class="demo-body">
+      <svg class="stage" viewBox="0 0 880 200">
+        <defs>
+          <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+            <path d="M0,0 L8,4 L0,8 z" fill="rgba(148,163,184,.5)"/>
+          </marker>
+        </defs>
+        <line class="pipe" x1="150" y1="70" x2="235" y2="70"/>
+        <line class="pipe" x1="360" y1="70" x2="445" y2="70"/>
+        <line class="pipe" x1="580" y1="70" x2="660" y2="70"/>
+        <g class="station" id="d1s0">
+          <rect x="30" y="38" width="120" height="64" rx="10"/>
+          <text class="stnum" x="42" y="58">1</text>
+          <text x="90" y="76" text-anchor="middle">扫描 app.json</text>
+          <text x="90" y="92" text-anchor="middle" font-size="10">发现待发布应用</text>
+        </g>
+        <g class="station" id="d1s1">
+          <rect x="237" y="38" width="122" height="64" rx="10"/>
+          <text class="stnum" x="249" y="58">2</text>
+          <text x="298" y="76" text-anchor="middle">打包 + 校验</text>
+          <text x="298" y="92" text-anchor="middle" font-size="10">zip · sha256</text>
+        </g>
+        <g class="station" id="d1s2">
+          <rect x="447" y="38" width="132" height="64" rx="10"/>
+          <text class="stnum" x="459" y="58">3</text>
+          <text x="513" y="76" text-anchor="middle">依赖 wheels</text>
+          <text x="513" y="92" text-anchor="middle" font-size="10">按 deps 收集上传</text>
+        </g>
+        <g class="station" id="d1s3">
+          <rect x="662" y="38" width="130" height="64" rx="10"/>
+          <text class="stnum" x="674" y="58">4</text>
+          <text x="727" y="76" text-anchor="middle">更新 index.json</text>
+          <text x="727" y="92" text-anchor="middle" font-size="10">商店目录刷新</text>
+        </g>
+        <g class="station" id="d1s4">
+          <rect x="662" y="120" width="130" height="52" rx="10"/>
+          <text x="727" y="142" text-anchor="middle">🏪 商店可见</text>
+          <text x="727" y="158" text-anchor="middle" font-size="10">可搜索 · 可安装</text>
+        </g>
+        <line class="pipe" x1="727" y1="104" x2="727" y2="118"/>
+        <g class="packet-trail"><circle cx="90" cy="70" r="10"/></g>
+        <g class="packet"><circle cx="90" cy="70" r="4.5"/></g>
+      </svg>
+      <div class="caption"><span class="step-tag">步骤 1/5</span><span class="cap-text"></span></div>
+      <div class="chips"></div>
+      <div class="ctrl"><button class="replay">↻ 重播</button>
+        <span class="speed">速度 <select><option value="2600">慢</option><option value="1800" selected>正常</option><option value="1100">快</option></select></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ 演示 2：应用启动 ═══════════════ -->
+  <div class="demo" id="demo2">
+    <div class="demo-head">
+      <span class="ico">🚀</span><h2>应用启动：从点击图标到窗口显示</h2>
+      <span class="tip">点击桌面卡片 → 自动处理一切</span>
+    </div>
+    <div class="demo-body">
+      <svg class="stage" viewBox="0 0 880 200">
+        <line class="pipe" x1="150" y1="70" x2="235" y2="70"/>
+        <line class="pipe" x1="360" y1="70" x2="445" y2="70"/>
+        <line class="pipe" x1="580" y1="70" x2="660" y2="70"/>
+        <g class="station" id="d2s0">
+          <rect x="30" y="38" width="120" height="64" rx="10"/>
+          <text class="stnum" x="42" y="58">1</text>
+          <text x="90" y="76" text-anchor="middle">点击图标</text>
+          <text x="90" y="92" text-anchor="middle" font-size="10">桌面 / Dock / 商店</text>
+        </g>
+        <g class="station" id="d2s1">
+          <rect x="237" y="38" width="122" height="64" rx="10"/>
+          <text class="stnum" x="249" y="58">2</text>
+          <text x="298" y="76" text-anchor="middle">分配端口</text>
+          <text x="298" y="92" text-anchor="middle" font-size="10">冲突自动让位</text>
+        </g>
+        <g class="station" id="d2s2">
+          <rect x="447" y="38" width="132" height="64" rx="10"/>
+          <text class="stnum" x="459" y="58">3</text>
+          <text x="513" y="76" text-anchor="middle">依赖自愈</text>
+          <text x="513" y="92" text-anchor="middle" font-size="10">缺什么补什么</text>
+        </g>
+        <g class="station" id="d2s3">
+          <rect x="662" y="38" width="130" height="64" rx="10"/>
+          <text class="stnum" x="674" y="58">4</text>
+          <text x="727" y="76" text-anchor="middle">启动 + 探测</text>
+          <text x="727" y="92" text-anchor="middle" font-size="10">TCP 就绪才显示</text>
+        </g>
+        <g class="station" id="d2s4">
+          <rect x="662" y="120" width="130" height="52" rx="10"/>
+          <text x="727" y="142" text-anchor="middle">🪟 窗口载入</text>
+          <text x="727" y="158" text-anchor="middle" font-size="10">iframe 嵌入桌面</text>
+        </g>
+        <line class="pipe" x1="727" y1="104" x2="727" y2="118"/>
+        <g class="packet-trail"><circle cx="90" cy="70" r="10"/></g>
+        <g class="packet"><circle cx="90" cy="70" r="4.5"/></g>
+      </svg>
+      <div class="caption"><span class="step-tag">步骤 1/6</span><span class="cap-text"></span></div>
+      <div class="chips"></div>
+      <div class="ctrl"><button class="replay">↻ 重播</button>
+        <span class="speed">速度 <select><option value="2600">慢</option><option value="1800" selected>正常</option><option value="1100">快</option></select></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ 演示 3：Launcher OTA ═══════════════ -->
+  <div class="demo" id="demo3">
+    <div class="demo-head">
+      <span class="ico">🔄</span><h2>Launcher OTA：自更新</h2>
+      <span class="tip">源码版走 zip · 打包版走 exe</span>
+    </div>
+    <div class="demo-body">
+      <svg class="stage" viewBox="0 0 880 200">
+        <line class="pipe" x1="150" y1="70" x2="235" y2="70"/>
+        <line class="pipe" x1="360" y1="70" x2="445" y2="70"/>
+        <line class="pipe" x1="580" y1="70" x2="660" y2="70"/>
+        <g class="station" id="d3s0">
+          <rect x="30" y="38" width="120" height="64" rx="10"/>
+          <text class="stnum" x="42" y="58">1</text>
+          <text x="90" y="76" text-anchor="middle">检查版本</text>
+          <text x="90" y="92" text-anchor="middle" font-size="10">对照 index.json</text>
+        </g>
+        <g class="station" id="d3s1">
+          <rect x="237" y="38" width="122" height="64" rx="10"/>
+          <text class="stnum" x="249" y="58">2</text>
+          <text x="298" y="76" text-anchor="middle">下载更新包</text>
+          <text x="298" y="92" text-anchor="middle" font-size="10">zip 或 exe</text>
+        </g>
+        <g class="station" id="d3s2">
+          <rect x="447" y="38" width="132" height="64" rx="10"/>
+          <text class="stnum" x="459" y="58">3</text>
+          <text x="513" y="76" text-anchor="middle">sha256 校验</text>
+          <text x="513" y="92" text-anchor="middle" font-size="10">不符即丢弃</text>
+        </g>
+        <g class="station" id="d3s3">
+          <rect x="662" y="38" width="130" height="64" rx="10"/>
+          <text class="stnum" x="674" y="58">4</text>
+          <text x="727" y="76" text-anchor="middle">替换重启</text>
+          <text x="727" y="92" text-anchor="middle" font-size="10">updater 脚本接管</text>
+        </g>
+        <g class="station" id="d3s4">
+          <rect x="662" y="120" width="130" height="52" rx="10"/>
+          <text x="727" y="142" text-anchor="middle">✅ 新版就绪</text>
+          <text x="727" y="158" text-anchor="middle" font-size="10">旧包自动清理</text>
+        </g>
+        <line class="pipe" x1="727" y1="104" x2="727" y2="118"/>
+        <g class="packet-trail"><circle cx="90" cy="70" r="10"/></g>
+        <g class="packet"><circle cx="90" cy="70" r="4.5"/></g>
+      </svg>
+      <div class="caption"><span class="step-tag">步骤 1/5</span><span class="cap-text"></span></div>
+      <div class="chips"></div>
+      <div class="ctrl"><button class="replay">↻ 重播</button>
+        <span class="speed">速度 <select><option value="2600">慢</option><option value="1800" selected>正常</option><option value="1100">快</option></select></span>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    本页为纯前端动画（HTML + SVG + CSS），零外部依赖、离线可用，由说明书中心以 iframe 原样加载。
+    <br>想加新演示：复制一份 demo 块，改站点坐标与步骤文案即可，引擎见页尾 <code>&lt;script&gt;</code>。
+  </footer>
+</div>
+
+<script>
+/* ============ 通用动画引擎 ============
+   demo 配置：stations 站点 id 列表、packet 包起点坐标、steps 步骤数组
+   每步：{caption: 说明文字(支持HTML), pos: [x,y] 包的目标坐标, pipe: 高亮的线段索引[]} */
+function makeDemo(rootSel, cfg){
+  const root = document.querySelector(rootSel);
+  const stations = [...root.querySelectorAll('.station')];
+  const pipes = [...root.querySelectorAll('.pipe')];
+  const packet = root.querySelector('.packet');
+  const trail  = root.querySelector('.packet-trail');
+  const capText = root.querySelector('.cap-text');
+  const capTag  = root.querySelector('.step-tag');
+  const chipsBox = root.querySelector('.chips');
+  const speedSel = root.querySelector('.speed select');
+  let timer = null, idx = -1, speed = 1800;
+
+  cfg.steps.forEach((st, i) => {
+    const c = document.createElement('span');
+    c.className = 'chip'; c.textContent = st.label;
+    c.onclick = () => { goto(i); restartTimer(); };
+    chipsBox.appendChild(c);
+  });
+  const chips = [...chipsBox.children];
+
+  root.querySelector('.replay').onclick = () => { goto(0); restartTimer(); };
+  speedSel.onchange = () => { speed = +speedSel.value; restartTimer(); };
+
+  function goto(i){
+    idx = i;
+    const st = cfg.steps[i];
+    // 站点状态：<i 高亮，<i 已完成
+    stations.forEach((s, k) => {
+      s.classList.toggle('active', k === i);
+      s.classList.toggle('done', k < i);
+    });
+    // 管道流动：本步配置里点名的线段
+    pipes.forEach((p, k) => p.classList.toggle('flow', (st.pipe||[]).includes(k)));
+    // 包移动
+    packet.style.transform = `translate(${st.pos[0]-cfg.steps[0].pos[0]}px,${st.pos[1]-cfg.steps[0].pos[1]}px)`;
+    trail.style.transform  = packet.style.transform;
+    // 说明与标签
+    capTag.textContent = `步骤 ${i+1}/${cfg.steps.length}`;
+    capText.innerHTML = st.caption;
+    chips.forEach((c, k) => {
+      c.classList.toggle('cur', k === i);
+      c.classList.toggle('past', k < i);
+    });
+  }
+  function restartTimer(){
+    clearInterval(timer);
+    timer = setInterval(() => {
+      goto(idx + 1 >= cfg.steps.length ? 0 : idx + 1);
+    }, speed);
+  }
+  goto(0); restartTimer();
+}
+
+/* 演示 1：应用发布 */
+makeDemo('#demo1', {
+  steps: [
+    {label:'扫描', pos:[90,70], pipe:[],
+     caption:'<code>publish.py</code> 递归扫描 <code>apps/**/app.json</code>，按 <code>group</code> 字段发现待发布应用。'},
+    {label:'打包', pos:[298,70], pipe:[0],
+     caption:'应用代码、图标、公共模块打成 <code>&lt;id&gt;-&lt;version&gt;.zip</code>，同时计算 <code>sha256</code> 校验值；声明 <code>protect: true</code> 时编译为 pyc。'},
+    {label:'依赖', pos:[513,70], pipe:[1],
+     caption:'按 app.json 的 <code>deps</code> 下载对应平台 wheels 并上传到 <code>/wheels/&lt;平台&gt;/</code>；<code>standalone: true</code> 时整个 runtime 也会打进包里。'},
+    {label:'更新索引', pos:[727,70], pipe:[2],
+     caption:'通过 ssh/scp 上传 zip 到 <code>packages/</code>，并把白名单字段写入远端 <code>index.json</code>。'},
+    {label:'上架', pos:[727,146], pipe:[3],
+     caption:'商店立即看到新版本，可搜索、可安装、可升级；<code>--dry-run</code> 可在任意一步前只打包不上传。'},
+  ]
+});
+
+/* 演示 2：应用启动 */
+makeDemo('#demo2', {
+  steps: [
+    {label:'点击', pos:[90,70], pipe:[],
+     caption:'用户在桌面、Dock 或商店点击应用卡片，统一走 <code>/api/open</code> 链路。'},
+    {label:'端口', pos:[298,70], pipe:[0],
+     caption:'读取 app.json 的 <code>port</code> 建议端口；被占用则自动向后让位，实际端口经环境变量传给应用。'},
+    {label:'依赖自愈', pos:[513,70], pipe:[1],
+     caption:'检查应用 <code>site/</code> 目录：缺依赖时按「本地 wheels → Repo → pip 镜像」顺序自动补装，用户无需手动 pip。'},
+    {label:'启动', pos:[727,70], pipe:[2],
+     caption:'拉起应用进程并探测端口 TCP 就绪；进程纳入守护，Launcher 退出时整棵进程树被清理。'},
+    {label:'窗口', pos:[727,146], pipe:[3],
+     caption:'就绪后以 iframe 载入桌面窗口；日志持续写入应用目录 <code>data/app-output.log</code>（512KB 轮转）。'},
+  ]
+});
+
+/* 演示 3：Launcher OTA */
+makeDemo('#demo3', {
+  steps: [
+    {label:'检查', pos:[90,70], pipe:[],
+     caption:'Launcher 对照仓库 <code>index.json</code> 的 launcher 节点发现新版本。'},
+    {label:'下载', pos:[298,70], pipe:[0],
+     caption:'源码版下载 <code>launcher-&lt;version&gt;.zip</code>，打包版下载 <code>launcher-&lt;version&gt;.exe</code>。'},
+    {label:'校验', pos:[513,70], pipe:[1],
+     caption:'比对 <code>sha256</code>，不匹配直接丢弃，杜绝损坏或被替换的包。'},
+    {label:'替换', pos:[727,70], pipe:[2],
+     caption:'交给 updater 脚本：停服务 → 覆盖文件 → 清理旧 config.json 与 updater.bat → 重启。'},
+    {label:'就绪', pos:[727,146], pipe:[3],
+     caption:'新版本启动完成，更新链路闭环；发布端用 <code>publish.py --launcher --changelog "说明"</code> 一条命令即可发版。'},
+  ]
+});
+</script>
+</body>
+</html>

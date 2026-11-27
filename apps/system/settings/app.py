@@ -119,7 +119,8 @@ background:rgba(255,255,255,.05);border-radius:10px}
 
   <div class="field">
     <label>BASIC 认证密码（可选）</label>
-    <input type="password" id="auth_pass" placeholder="无需认证则留空" autocomplete="new-password">
+    <input type="password" id="auth_pass" placeholder="留空表示不修改已保存的密码" autocomplete="new-password">
+    <div class="hint">密码不再回显。留空 + 用户名不变 = 保持原密码；清空用户名 = 删除认证。</div>
   </div>
 
   <div class="switch">
@@ -151,9 +152,11 @@ async function loadConfig(){
     const cfg=await api('/api/repo/config');
     document.getElementById('url').value=cfg.url||'';
     document.getElementById('auth_user').value=cfg.auth_user||'';
-    document.getElementById('auth_pass').value=cfg.auth_pass||'';
+    document.getElementById('auth_pass').value='';
+    document.getElementById('auth_pass').placeholder =
+      cfg.auth_set ? '已设置（留空保持不变）' : '无需认证则留空';
     document.getElementById('verify_ssl').checked=!!cfg.verify_ssl;
-    document.getElementById('current').innerHTML='当前生效：<code>'+String(cfg.url||'(空)').replace(/<\/?[^>]+>/g,'')+'</code> · SSL '+(cfg.verify_ssl?'✓ 校验':'✗ 跳过')+(cfg.auth_user?(' · 认证: '+cfg.auth_user):'');
+    document.getElementById('current').innerHTML='当前生效：<code>'+String(cfg.url||'(空)').replace(/<\/?[^>]+>/g,'')+'</code> · SSL '+(cfg.verify_ssl?'✓ 校验':'✗ 跳过')+(cfg.auth_user?(' · 认证: '+cfg.auth_user+(cfg.auth_set?'（密码已设置）':'')):'');
     document.getElementById('sub').textContent='已加载当前配置';
   }catch(e){toast('加载失败：'+e.message,'err');document.getElementById('sub').textContent='加载失败';}}
 

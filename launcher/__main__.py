@@ -21,7 +21,10 @@ from pathlib import Path
 
 from http.server import ThreadingHTTPServer
 
-from .config import LAUNCHER_HOST, LAUNCHER_PORT, LAUNCHER_TITLE, LAUNCHER_VERSION, safe_print
+from .config import (
+    LAUNCHER_HOST, LAUNCHER_PORT, LAUNCHER_TITLE, LAUNCHER_VERSION,
+    RotatingTextStream, log_debug, log_error, log_warn, safe_print,
+)
 from .process_manager import terminate_all
 from .http_handler import Handler
 from . import window_win32
@@ -31,13 +34,16 @@ from . import runtime_bootstrap
 def _redirect_stdout_if_needed():
     """PyInstaller -w 模式下 stdout 可能是 None 或 GBK，emoji 会崩。
 
-    打包模式下重定向到 exe 同级的 launcher.log（UTF-8），
-    捕获第三方库（pywebview 等）的 print 输出；launcher 自身日志也写入同一文件。
+    打包模式下重定向到 exe 同级的 launcher-stdout.log（UTF-8，2MB×2 轮转），
+    只捕获第三方库（pywebview 等）的 print 输出。
+    launcher 自身日志仍由 config.safe_print 写 launcher.log（5MB×3 轮转），
+    两者不再共用同一文件，避免 Windows 下句柄互相占用导致轮转失败。
     开发模式不重定向。
     """
     if getattr(sys, "frozen", False):
-        log_path = Path(sys.executable).parent / "launcher.log"
-        sys.stdout = open(log_path, "a", encoding="utf-8")
+        log_path = Path(sys.executable).parent / "launcher-stdout.log"
+        sys.stdout = RotatingTextStream(log_path, max_bytes=2 * 1024 * 1024,
+                                        backups=2)
         sys.stderr = sys.stdout
 
 
@@ -141,44 +147,7 @@ def _start_http_server(server):
     try:
         server.serve_forever()
     except Exception as e:
-        safe_print(f"[ERR] HTTP 服务器异常: {e}")
-
-
-def _autostart_worker():
-    """launcher 启动后串行拉起 layout.json autostart 列表中的应用（静默后台）。
-
-    - 复用 open_app（点卡片同一条链路）：端口分配/依赖自愈/日志/进程守护全继承
-    - 只拉进程不开页面（用户点卡片才进入）
-    - 失败仅打日志不重试、不阻塞：下次启动配置仍在，照常再试
-    - 串行 + 间隔，避免并发抢端口/抢 IO；全部在守护线程中，不影响 launcher 就绪
-    """
-    import time
-    from . import layout as _layout
-    from . import app_registry as _reg
-    from .process_manager import open_app
-    try:
-        ids = _layout.load_layout().get("autostart") or []
-    except Exception:
-        return
-    if not ids:
-        return
-    safe_print(f"[AUTO] 自启 {len(ids)} 个应用: {', '.join(ids)}")
-    for aid in ids:
-        # 用全量快照查（REGISTRY 过滤了 hidden，自启应用允许同时被隐藏）
-        a = next((x for x in _reg.all_apps if x["id"] == aid), None) \
-            or _reg.find_app(aid)
-        if not a:
-            safe_print(f"[AUTO] 跳过自启: 未找到应用 {aid}")
-            continue
-        try:
-            r = open_app(a)
-            if r.get("ok"):
-                safe_print(f"[AUTO] 自启 {aid} OK (port={r.get('port')})")
-            else:
-                safe_print(f"[AUTO] 自启 {aid} 失败: {r.get('reason')}")
-        except Exception as e:
-            safe_print(f"[WARN] 自启 {aid} 异常: {e}")
-        time.sleep(0.4)
+        log_error(f"HTTP 服务器异常: {e}")
 
 
 def _acquire_single_instance():
@@ -204,7 +173,7 @@ def main():
     # 0. 单实例锁：已有实例在运行则直接退出，给出明确提示
     _acquired, _mutex_handle = _acquire_single_instance()
     if not _acquired:
-        safe_print("[ERR] 已有 WebLauncher 实例在运行，禁止双开。")
+        log_error("已有 WebLauncher 实例在运行，禁止双开。")
         return
 
     # 1. 启动时检查并自动部署运行时（后台异步，不阻塞启动）
@@ -224,7 +193,7 @@ def main():
     # 1. 尝试导入 pywebview；未安装或 LAUNCHER_HTTP_ONLY 设置则回退到纯 HTTP 模式
     if os.environ.get("LAUNCHER_HTTP_ONLY"):
         has_webview = False
-        safe_print("[INFO] LAUNCHER_HTTP_ONLY 已设置，使用纯 HTTP 模式")
+        safe_print("LAUNCHER_HTTP_ONLY 已设置，使用纯 HTTP 模式")
         safe_print(f"       浏览器访问: http://{display_host}:{LAUNCHER_PORT}/")
     else:
         try:
@@ -232,7 +201,7 @@ def main():
             has_webview = True
         except ImportError:
             has_webview = False
-            safe_print("[WARN] 未安装 pywebview，回退到纯 HTTP 模式")
+            log_warn("未安装 pywebview，回退到纯 HTTP 模式")
             safe_print(f"       浏览器访问: http://{display_host}:{LAUNCHER_PORT}/")
 
     # 2. 注册退出钩子（清理所有子进程）
@@ -243,7 +212,7 @@ def main():
     try:
         server = ThreadingHTTPServer(addr, Handler)
     except OSError as e:
-        safe_print(f"[ERR] 端口 {LAUNCHER_PORT} 无法监听（{e.strerror or e}）。")
+        log_error(f"端口 {LAUNCHER_PORT} 无法监听（{e.strerror or e}）。")
         safe_print("      通常是被其他程序或残留的 launcher 进程占用，任选其一处理：")
         safe_print("        1) 运行 python tools/kill.py 清理残留进程后重试")
         safe_print(f"        2) netstat -ano | findstr {LAUNCHER_PORT} 找到占用进程，任务管理器结束它")
@@ -257,22 +226,19 @@ def main():
     #    会误判"端口未就绪"退出）；通配地址统一回环到 127.0.0.1 探测。
     probe_host = LAUNCHER_HOST if LAUNCHER_HOST not in ("0.0.0.0", "::", "") else "127.0.0.1"
     if not _wait_port_ready(probe_host, LAUNCHER_PORT, timeout=8):
-        safe_print(f"[ERR] HTTP 端口 {LAUNCHER_PORT} 未就绪，可能被占")
+        log_error(f"HTTP 端口 {LAUNCHER_PORT} 未就绪，可能被占")
         return
 
     safe_print(f"[READY] {LAUNCHER_TITLE} v{LAUNCHER_VERSION} 已就绪")
-
-    # 4.5 自启应用：后台守护线程串行拉起（layout.json autostart 列表）
-    threading.Thread(target=_autostart_worker, daemon=True).start()
 
     # 5. WebView2 预检: 未安装则桌面窗口必然空白, 静默转纯 HTTP 模式(不开窗口)。
     #    必须放在"纯 HTTP 分支"之前：置 False 后由下面的分支统一接管，
     #    否则会继续往下创建窗口（pywebview 缺 WebView2 时可能不抛异常只开白窗）。
     if has_webview and not _webview2_available():
         has_webview = False
-        safe_print("[WARN] 系统未安装 WebView2 Runtime, 桌面窗口不可用")
+        log_warn("系统未安装 WebView2 Runtime, 桌面窗口不可用")
         safe_print("       安装后可恢复桌面窗口: https://developer.microsoft.com/microsoft-edge/webview2/")
-        safe_print(f"[INFO] 已切换纯 HTTP 模式, 浏览器访问: http://{display_host}:{LAUNCHER_PORT}/")
+        safe_print(f"已切换纯 HTTP 模式, 浏览器访问: http://{display_host}:{LAUNCHER_PORT}/")
 
     # 6. 无 pywebview / 无 WebView2 → 纯 HTTP 模式（阻塞主线程，Ctrl+C 退出）
     if not has_webview:
@@ -312,8 +278,8 @@ def main():
         webview.start(func=_after_start)
         gui_ok = True
     except Exception as e:
-        safe_print(f"[WARN] GUI 窗口启动失败: {e}")
-        safe_print("[WARN] 回退到纯 HTTP 模式，请用浏览器访问:")
+        log_warn(f"GUI 窗口启动失败: {e}")
+        log_warn("回退到纯 HTTP 模式，请用浏览器访问:")
         safe_print(f"       http://{display_host}:{LAUNCHER_PORT}/")
 
     if not gui_ok:

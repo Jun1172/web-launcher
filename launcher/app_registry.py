@@ -8,11 +8,9 @@
 依赖 launcher.config 提供 APPS_DIR；不依赖进程/仓库模块。
 """
 import json
-import threading
-import time
 from pathlib import Path
 
-from .config import APPS_DIR, SYSTEM_APPS_DIR, safe_print
+from .config import APPS_DIR, SYSTEM_APPS_DIR, log_warn
 
 # 模块级全局注册表（所有视图共享）
 system_apps = []
@@ -97,7 +95,7 @@ def _scan_all_apps():
         try:
             meta = json.loads((d / "app.json").read_text(encoding="utf-8"))
         except (json.JSONDecodeError, KeyError) as e:
-            safe_print(f"[WARN] 应用 {d.name} 加载失败: {e}")
+            log_warn(f"应用 {d.name} 加载失败: {e}")
             continue
         meta.setdefault("id", d.name)
         # group 为唯一判定来源；system 字段已废弃。system 标记从 group 派生，
@@ -145,7 +143,7 @@ def _mark_port_conflicts(apps):
         elif "port_conflict" in a:
             del a["port_conflict"]  # 清除上次标记，避免 reload 后残留
     if conflict_ids:
-        safe_print(f"[WARN] 端口冲突: {conflict_ids}")
+        log_warn(f"端口冲突: {conflict_ids}")
 
 
 def reload_apps():
@@ -168,7 +166,7 @@ def find_app(aid):
     """根据 id 查找应用元数据；找不到返回 None。
 
     先搜 REGISTRY(过滤 hidden 后的桌面列表)，再兜底搜 all_apps 全量快照——
-    隐藏应用仍需可经 /api/open 打开(启动自动进入 autoOpen 的目标允许被隐藏)。
+    隐藏应用仍需可经 /api/open 打开（手动直达场景）。
     """
     for src in (REGISTRY, all_apps):
         for a in src:
@@ -179,54 +177,3 @@ def find_app(aid):
 
 # 首次导入即刷新注册表（与原 launcher.py 行为一致）
 reload_apps()
-
-
-# ---------------------------------------------------------------- 热监听
-# 轮询 apps/ 目录签名（app.json 路径 + mtime），变更时自动 reload_apps()。
-# 前端每 2 秒轮询 /api/apps，无需推送即可看到新应用。零第三方依赖。
-
-def _apps_signature():
-    """应用清单签名：[(app.json 路径, mtime_ns), ...]（排序后比较）。
-
-    只扫约定层级 apps/<group>/<id>/app.json 与 apps/<id>/app.json，
-    不走 rglob 全树遍历，避免大 site/ 目录拖慢轮询。
-    """
-    sig = []
-    roots = [SYSTEM_APPS_DIR]
-    if APPS_DIR != SYSTEM_APPS_DIR:
-        roots.append(APPS_DIR)
-    for root in roots:
-        if not root.exists():
-            continue
-        for pattern in ("*/app.json", "*/*/app.json"):
-            for aj in root.glob(pattern):
-                try:
-                    sig.append((str(aj), aj.stat().st_mtime_ns))
-                except OSError:
-                    pass
-    return sorted(sig)
-
-
-def _start_apps_watcher(interval=2.0):
-    """后台守护线程轮询签名，变化即重载注册表（单损坏条目只告警不中断）。"""
-
-    def _loop():
-        last = _apps_signature()
-        while True:
-            time.sleep(interval)
-            try:
-                cur = _apps_signature()
-            except Exception:
-                continue
-            if cur != last:
-                last = cur
-                safe_print("[INFO] 检测到 apps/ 变更，自动重载应用列表")
-                try:
-                    reload_apps()
-                except Exception as e:
-                    safe_print(f"[WARN] 自动重载失败: {e}")
-
-    threading.Thread(target=_loop, daemon=True, name="apps-watcher").start()
-
-
-_start_apps_watcher()

@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
 from . import config
-from .config import safe_print
+from .config import log_error, safe_print
 from . import app_registry
 from .config import vt
 from .app_registry import find_app
@@ -99,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 # 渲染失败(如模板文件被杀软拦截/损坏)时给出可见错误页,
                 # 而非断开连接导致浏览器/窗口双白屏, 便于现场定位
-                safe_print(f"[ERR] 首页渲染失败: {e}")
+                log_error(f"首页渲染失败: {e}")
                 self._html(
                     f"<!DOCTYPE html><html><meta charset='utf-8'>"
                     f"<body style='font-family:system-ui;padding:40px;color:#b91c1c'>"
@@ -179,12 +179,13 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         # ── 仓库配置（供 settings 应用读写）──
+        # 不回传 auth_pass 明文：只告知"是否已设置认证"。
         if path == "/api/repo/config":
             auth = config.REPO_AUTH
             self._json({
                 "url": config.REPO_URL,
                 "auth_user": auth[0] if auth else "",
-                "auth_pass": auth[1] if auth else "",
+                "auth_set": bool(auth),
                 "verify_ssl": config.VERIFY_SSL,
             })
             return
@@ -200,8 +201,6 @@ class Handler(BaseHTTPRequestHandler):
                 "hidden": ly.get("hidden", []),
                 "theme": ly.get("theme", DEFAULT_THEME),
                 "layout": ly.get("layout", DEFAULT_LAYOUT),
-                "autostart": ly.get("autostart", []),
-                "autoOpen": ly.get("autoOpen", ""),
             })
             return
 
@@ -377,24 +376,17 @@ class Handler(BaseHTTPRequestHandler):
             hidden = data.get("hidden")
             theme = data.get("theme")
             layout_id = data.get("layout")
-            autostart = data.get("autostart")
-            auto_open = data.get("autoOpen")
-            # dock/hidden/autostart 若提供则必须为数组；theme 必须在 THEMES 中；layout 必须在 LAYOUTS 中
+            # dock/hidden 若提供则必须为数组；theme 必须在 THEMES 中；layout 必须在 LAYOUTS 中
             if dock is not None and not isinstance(dock, list):
                 self._json({"ok": False, "msg": "dock 必须为数组"}); return
             if hidden is not None and not isinstance(hidden, list):
                 self._json({"ok": False, "msg": "hidden 必须为数组"}); return
-            if autostart is not None and not isinstance(autostart, list):
-                self._json({"ok": False, "msg": "autostart 必须为数组"}); return
-            if auto_open is not None and not isinstance(auto_open, str):
-                self._json({"ok": False, "msg": "autoOpen 必须为字符串"}); return
             if theme is not None and theme not in THEMES:
                 self._json({"ok": False, "msg": f"未知主题: {theme}"}); return
             if layout_id is not None and layout_id not in LAYOUTS:
                 self._json({"ok": False, "msg": f"未知布局: {layout_id}"}); return
             try:
-                layout.save_layout(dock, hidden, theme, layout_id,
-                                   autostart, auto_open)
+                layout.save_layout(dock, hidden, theme, layout_id)
                 # dock/hidden 变化才需要刷新注册表；theme/layout 仅影响前端渲染
                 if dock is not None or hidden is not None:
                     app_registry.reload_apps()

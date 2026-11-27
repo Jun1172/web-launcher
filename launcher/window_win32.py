@@ -14,7 +14,7 @@ import time
 import ctypes
 from ctypes import wintypes
 
-from .config import LAUNCHER_TITLE, safe_print
+from .config import LAUNCHER_TITLE, log_debug, log_warn, safe_print
 
 IS_WIN = platform.system() == "Windows"
 
@@ -188,7 +188,7 @@ def ensure_borderless():
         global _wndproc_keepalive, _orig_wndproc
         try:
             style = _user32.GetWindowLongW(hwnd, _GWL_STYLE)
-            safe_print(f"[DBG] 开始处理 hwnd={hwnd}")
+            log_debug(f"开始处理 hwnd={hwnd}")
             _user32.SetWindowLongW(
                 hwnd, _GWL_STYLE,
                 (style & ~_WS_OVERLAPPEDWINDOW) | _WS_POPUP | _WS_THICKFRAME | _WS_SYSMENU,
@@ -214,7 +214,7 @@ def ensure_borderless():
                 )
                 if prev:
                     _orig_wndproc = ctypes.c_void_p(prev)
-            safe_print(f"[DBG] hwnd={hwnd} 子类化 orig=0x{_orig_wndproc.value or 0:x} "
+            log_debug(f"hwnd={hwnd} 子类化 orig=0x{_orig_wndproc.value or 0:x} "
                         f"our=0x{ctypes.cast(_borderless_wndproc, ctypes.c_void_p).value or 0:x}")
             _user32.SetWindowPos(
                 hwnd, 0, 0, 0, 0, 0,
@@ -227,7 +227,7 @@ def ensure_borderless():
                 _user32.SetWindowPos(hwnd, 0, rect.left, rect.top, _w, _h, _SWP_NOZORDER)
             _borderless_done.set()
         except Exception as e:
-            safe_print(f"[DBG] ensure_borderless 异常: {e!r}")
+            log_debug(f"ensure_borderless 异常: {e!r}")
 
 
 def start_borderless_poller():

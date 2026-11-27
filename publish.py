@@ -10,29 +10,29 @@
 测试与同步:
   python publish.py <app_dir> --dry-run     # 只打包 App，不上传
   python publish.py --all --dry-run         # 只打包全部 App，不上传
-  python publish.py --sync                  # 清理远端 index.json 失效条目
-  python publish.py --sync --dry-run        # 预览同步结果，不修改远端
-  python publish.py --sync --yes             # 同步时跳过确认
+  python publish.py --sync                  # 对照远端 packages/ 清理 index.json 失效条目（会先确认）
 
-Launcher 发布:
-  python publish.py --launcher                         # 发布 zip、runtime、wheels
-  python publish.py --launcher --build                 # 额外构建并上传 launcher.exe
-  python publish.py --launcher --changelog "更新说明"  # 设置更新说明
-  python publish.py --launcher --build --auto-version # 自动递增 patch 并更新 version/released
-  python publish.py --launcher --build --auto-version --changelog "更新说明"                         # 自动版本并同步更新说明
-  python publish.py --launcher --build --dry-run      # 构建但不上传，检查发布包
+Launcher 发布（只用这三种形式）:
+  python publish.py --launcher                         # 构建并发布：zip、exe、runtime、wheels、index
+  python publish.py --launcher --dry-run               # 只构建打包，不上传
+  python publish.py --launcher --changelog "更新说明"  # 递增 patch 版本 + 写入说明，再构建并发布
 
 自动版本规则:
-  当前 launcher.version 为 1.1.0 时，--auto-version 会改为 1.1.1；
-  同时更新 config.json 的 launcher.released 和 launcher.changelog，
+  带 --changelog 时自动把 launcher.version 的 patch +1（1.1.0 → 1.1.1），
+  同步更新 config.json 的 launcher.released 和 launcher.changelog，
   并让 zip、exe、Repo index.json 使用同一版本和更新说明。
+  不带 --changelog 时沿用 config.json 里的当前版本直接发布。
 
 Launcher 发布会自动处理:
   - launcher-<version>.zip：源码/资源 OTA 包
+  - launcher-<version>.exe：供已打包 Launcher OTA
   - runtime.zip：全局 Python 运行时
   - wheels-<platform>.zip：终端自动部署的依赖包
   - wheels/<platform>/*.whl：Repo 在线安装依赖
-  - --build 时额外上传 launcher-<version>.exe，供已打包 Launcher OTA
+
+兼容说明:
+  旧参数 --build / --auto-version 仍可识别但无需再写；
+  --launcher 默认构建 exe，--changelog 默认递增版本。
 
 应用还支持:
   - app.json 的 deps：自动收集并上传 Python wheels
@@ -774,7 +774,7 @@ def sync_remote(*, dry_run=False, yes=False):
         return True
 
     if dry_run:
-        print("\n[--dry-run] 未实际修改远端 index.json")
+        print("\n预览模式：未实际修改远端 index.json")
         try: index_tmp.unlink()
         except OSError: pass
         return True
@@ -841,19 +841,15 @@ def parse_args():
   python publish.py apps/user/hello --dry-run        只打包单个 App，不上传
   python publish.py --all --dry-run                  只打包全部 App，不上传
 
-  python publish.py --launcher                      发布 Launcher zip、runtime、wheels
-  python publish.py --launcher --build               同时构建并上传 launcher.exe
-  python publish.py --launcher --build --auto-version 自动递增 patch 版本并更新 released
-  python publish.py --launcher --changelog \"说明\"  设置 Launcher 更新说明
-  python publish.py --launcher --build --dry-run    构建并打包，但不上传
+  python publish.py --launcher                      构建并发布 Launcher（含 exe/runtime/wheels）
+  python publish.py --launcher --dry-run            只构建打包，不上传
+  python publish.py --launcher --changelog \"说明\"  递增 patch 版本、写入说明，再构建并发布
 
-  python publish.py --sync                         清理远端失效 index 条目
-  python publish.py --sync --dry-run               预览同步结果，不修改远端
-  python publish.py --sync --yes                    同步时跳过确认
+  python publish.py --sync                         对照远端 packages/ 清理 index.json 失效条目（会先确认）
 
 发布 Launcher 时会自动生成/上传:
-  runtime.zip、wheels-<平台>.zip、wheels/<平台>/*.whl
-  使用 --build 时还会上传 launcher-<version>.exe，供已打包 Launcher OTA。
+  launcher-<version>.exe、runtime.zip、wheels-<平台>.zip、wheels/<平台>/*.whl
+  --changelog 会先递增 patch 版本并写入更新说明。
 """
     )
     g = parser.add_mutually_exclusive_group()
@@ -864,11 +860,15 @@ def parse_args():
     g.add_argument("--launcher", action="store_true", help="打包并发布 launcher 主程序更新")
     g.add_argument("--sync", action="store_true", help="对照远端 packages/ 清理 index.json 中失效条目")
 
-    parser.add_argument("--dry-run", action="store_true", help="只打包不上传；Launcher/App 均适用；--sync 时仅预览")
-    parser.add_argument("--yes", "-y", action="store_true", help="跳过 --sync 的交互确认")
-    parser.add_argument("--changelog", type=str, default="", help="Launcher 更新说明，仅配合 --launcher")
-    parser.add_argument("--build", action="store_true", help="构建并上传 launcher.exe，仅配合 --launcher")
-    parser.add_argument("--auto-version", action="store_true", help="自动递增 launcher patch 版本并更新 released，仅配合 --launcher")
+    parser.add_argument("--dry-run", action="store_true", help="只打包不上传（App / Launcher 均适用）")
+    # 兼容旧命令：--sync --yes / --sync --dry-run 仍可识别，但不再出现在帮助中。
+    parser.add_argument("--yes", "-y", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--changelog", type=str, default="",
+                        help="Launcher 更新说明；同时自动递增 patch 版本（仅配合 --launcher）")
+    # 兼容旧命令：--launcher 现在默认构建，--changelog 现在默认递增版本。
+    # 不再出现在 --help 中，避免把简单流程讲复杂。
+    parser.add_argument("--build", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--auto-version", action="store_true", help=argparse.SUPPRESS)
     return parser.parse_args()
 
 def build_runtime_zip() -> Path | None:
@@ -1174,11 +1174,13 @@ def main():
     args = parse_args()
     
     if args.launcher:
+        if args.build or args.auto_version:
+            print("提示：--build / --auto-version 已是默认行为，可省略。")
         ok = publish_launcher(
             upload=not args.dry_run,
             changelog=args.changelog,
-            build=args.build,
-            auto_version=args.auto_version,
+            build=True,
+            auto_version=bool(args.changelog) or args.auto_version,
         )
         sys.exit(0 if ok else 4)
 
@@ -1199,11 +1201,9 @@ def main():
         print("  python publish.py --all")
         print("  python publish.py --group admin")
         print("  python publish.py apps/user/hello --dry-run")
+        print("  python publish.py --launcher")
+        print("  python publish.py --launcher --dry-run")
         print("  python publish.py --launcher --changelog \"说明\"")
-        print("  python publish.py --launcher --build --changelog \"说明\"")
-        print("  python publish.py --launcher --build --dry-run")
-        print("  python publish.py --sync --dry-run")
-        print("  python publish.py --sync --yes")
         print("\n完整帮助: python publish.py --help")
         if args.list:
             return

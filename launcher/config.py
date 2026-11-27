@@ -13,6 +13,7 @@ import json
 import ssl
 import re
 import logging
+import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -75,25 +76,114 @@ def _init_logging():
 
 _logger = _init_logging()
 
-_LEVEL_PREFIXES = (
-    ("[DBG]", logging.DEBUG),
-    ("[WARN]", logging.WARNING),
-    ("[ERR]", logging.ERROR),
-)
+
+def rotate_log_file(path, max_bytes, backups, force=False):
+    """按大小轮转任意日志文件：path → path.1 → path.2 ...
+
+    返回是否真的发生了轮转。Windows 下必须先关闭旧句柄才能 rename，
+    因此调用方（stdout 包装流 / 应用进程日志）负责在调用前关闭自己的流。
+    """
+    p = Path(path)
+    try:
+        if not force and (not p.exists() or p.stat().st_size < max_bytes):
+            return False
+        for i in range(backups, 0, -1):
+            src = p if i == 1 else p.with_suffix(p.suffix + f".{i - 1}")
+            dst = p.with_suffix(p.suffix + f".{i}")
+            if dst.exists():
+                dst.unlink()
+            if src.exists():
+                src.replace(dst)
+        return True
+    except OSError:
+        return False
+
+
+class RotatingTextStream:
+    """给 sys.stdout / sys.stderr 用的按大小轮转文本流。
+
+    打包态第三方库（pywebview 等）会直接 print，这些输出不能走
+    logging 的 RotatingFileHandler，否则两套句柄写同一个文件会互相
+    干扰轮转。这里提供一个轻量文件流：写满即切换，最多保留 backups 份。
+    """
+
+    def __init__(self, path, max_bytes=2 * 1024 * 1024, backups=2,
+                 encoding="utf-8"):
+        self._path = Path(path)
+        self._max_bytes = max_bytes
+        self._backups = backups
+        self._encoding = encoding
+        self._lock = threading.Lock()
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._stream = self._path.open("a", encoding=encoding, errors="replace")
+
+    def write(self, s):
+        if not s:
+            return 0
+        with self._lock:
+            try:
+                self._stream.flush()
+                size = self._path.stat().st_size
+                need = len(s.encode(self._encoding, "replace"))
+                if size + need >= self._max_bytes:
+                    self._stream.close()
+                    rotate_log_file(self._path, self._max_bytes,
+                                    self._backups, force=True)
+                    self._stream = self._path.open(
+                        "a", encoding=self._encoding, errors="replace")
+                self._stream.write(s)
+                self._stream.flush()
+            except Exception:
+                pass  # 日志写入失败不能拖垮主程序
+        return len(s)
+
+    def flush(self):
+        with self._lock:
+            try:
+                self._stream.flush()
+            except Exception:
+                pass
+
+    def close(self):
+        with self._lock:
+            try:
+                self._stream.close()
+            except Exception:
+                pass
+
+    def writelines(self, lines):
+        for line in lines:
+            self.write(line)
+
+    def isatty(self):
+        return False
+
+    def fileno(self):
+        return self._stream.fileno()
+
+    @property
+    def encoding(self):
+        return self._encoding
 
 
 def safe_print(msg):
-    """统一日志输出：根据消息前缀自动分级，写入轮转日志文件 launcher.log。
+    """普通 INFO 级日志，写入轮转日志文件 launcher.log。"""
+    _logger.info(msg)
 
-    前缀规则：[DBG]→DEBUG, [WARN]→WARNING, [ERR]→ERROR, 其他→INFO。
-    各模块统一用此函数，替代裸 print，避免 -w 模式 stdout 崩溃。
-    """
-    level = logging.INFO
-    for prefix, lvl in _LEVEL_PREFIXES:
-        if msg.startswith(prefix):
-            level = lvl
-            break
-    _logger.log(level, msg)
+
+def log_debug(msg):
+    """DEBUG 级日志（开发排查用）。"""
+    _logger.debug(msg)
+
+
+def log_warn(msg):
+    """WARNING 级日志（可恢复异常/降级提示）。"""
+    _logger.warning(msg)
+
+
+def log_error(msg):
+    """ERROR 级日志（失败/需要关注的错误）。"""
+    _logger.error(msg)
 
 
 def _strip_json_comments(text):
@@ -165,9 +255,9 @@ def _bootstrap_config_from_bundle():
         return
     try:
         CONFIG_JSON.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
-        safe_print(f"[INFO] 已从程序包释放默认配置: {CONFIG_JSON}")
+        safe_print(f"已从程序包释放默认配置: {CONFIG_JSON}")
     except OSError as e:
-        safe_print(f"[WARN] 释放配置失败: {e}")
+        log_warn(f"释放配置失败: {e}")
 
 
 def load_config():
@@ -182,8 +272,8 @@ def load_config():
             raw = CONFIG_JSON.read_text(encoding="utf-8")
             return json.loads(_strip_json_comments(raw))
         except (json.JSONDecodeError, OSError) as e:
-            safe_print(f"[WARN] config.json 解析失败，回退到默认配置: {e}")
-            safe_print(f"[WARN] 出问题的文件: {CONFIG_JSON}")
+            log_warn(f"config.json 解析失败，回退到默认配置: {e}")
+            log_warn(f"出问题的文件: {CONFIG_JSON}")
             return json.loads(json.dumps(DEFAULT_CONFIG))
     config = json.loads(json.dumps(DEFAULT_CONFIG))
     try:
@@ -191,7 +281,7 @@ def load_config():
         CONFIG_JSON.write_text(
             json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8"
         )
-        safe_print(f"[WARN] 未找到 config.json，已在以下位置生成默认配置: {CONFIG_JSON}")
+        log_warn(f"未找到 config.json，已在以下位置生成默认配置: {CONFIG_JSON}")
     except OSError:
         # 只读目录下仍允许 Launcher 使用内存中的默认配置。
         pass
@@ -226,9 +316,9 @@ def reload_config():
 
     CONFIG = load_config()
     # 打印实际生效的配置文件路径：排查"改了配置没生效"时第一眼看这里
-    safe_print(f"[INFO] 使用配置文件: {CONFIG_JSON}"
+    safe_print(f"使用配置文件: {CONFIG_JSON}"
                + ("" if CONFIG_JSON.exists() else "（文件不存在，使用内置默认配置）"))
-    safe_print(f"[INFO] 配置版本: {CONFIG.get('launcher', {}).get('version', '0.0.1')}")
+    safe_print(f"配置版本: {CONFIG.get('launcher', {}).get('version', '0.0.1')}")
     LAUNCHER_CFG = CONFIG.get("launcher", {})
     REPO_CFG = CONFIG.get("repo", {})
 
@@ -268,12 +358,22 @@ def save_repo_config(url, auth_user, auth_pass, verify_ssl):
     """原子更新 config.json 的 repo 节，然后 reload_config()。
 
     auth_user 为空 → auth 设 None；否则设 [user, pass]。
+    auth_pass 为空且已有认证 → 保留旧密码（设置页不再回传明文，
+    留空表示"不修改"）；需要清空密码时直接清空 auth_user。
     url 末尾的 / 会被去掉，避免 repo_get 拼接出双斜杠。
     """
     cfg = load_config()
+    old_auth = (cfg.get("repo") or {}).get("auth") or None
+    if auth_user:
+        password = auth_pass if auth_pass else (
+            old_auth[1] if old_auth and old_auth[0] == auth_user else ""
+        )
+        auth = [auth_user, password] if password else None
+    else:
+        auth = None
     cfg["repo"] = {
         "url": str(url or "").rstrip("/"),
-        "auth": [auth_user, auth_pass] if auth_user else None,
+        "auth": auth,
         "verify_ssl": bool(verify_ssl),
     }
     atomic_write_bytes(

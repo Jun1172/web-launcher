@@ -21,7 +21,7 @@ import threading
 import time
 from pathlib import Path
 
-from .config import BASE, REPO_URL, safe_print, SSL_CTX
+from .config import BASE, REPO_URL, log_debug, log_error, log_warn, safe_print, SSL_CTX
 
 # 运行时状态
 _runtime_status = {
@@ -105,9 +105,9 @@ def check_runtime():
     if not busy and staging.exists():
         try:
             shutil.rmtree(staging)
-            safe_print(f"[INFO] 已清理残留运行时临时目录: {staging}")
+            safe_print(f"已清理残留运行时临时目录: {staging}")
         except OSError as e:
-            safe_print(f"[WARN] 清理运行时临时目录失败: {e}")
+            log_warn(f"清理运行时临时目录失败: {e}")
     return exists, str(exe) if exists else None
 
 
@@ -149,7 +149,7 @@ def _download_runtime(url, dest_zip, progress_cb=None, label="运行时"):
         import urllib.request
         from urllib.error import URLError, HTTPError
         
-        safe_print(f"[INFO] 开始下载{label}: {url}")
+        safe_print(f"开始下载{label}: {url}")
         
         # 创建临时文件
         dest_zip.parent.mkdir(parents=True, exist_ok=True)
@@ -169,20 +169,20 @@ def _download_runtime(url, dest_zip, progress_cb=None, label="运行时"):
         urllib.request.urlretrieve(url, tmp_zip, reporthook=_report_hook)
         tmp_zip.rename(dest_zip)
         
-        safe_print(f"[INFO] 运行时下载完成: {dest_zip}")
+        safe_print(f"运行时下载完成: {dest_zip}")
         return True, None
         
     except HTTPError as e:
         err = f"下载失败 (HTTP {e.code}): {e.reason}"
-        safe_print(f"[ERR] {err}")
+        log_error(f"{err}")
         return False, err
     except URLError as e:
         err = f"下载失败 (网络错误): {e.reason}"
-        safe_print(f"[ERR] {err}")
+        log_error(f"{err}")
         return False, err
     except Exception as e:
         err = f"下载失败: {e}"
-        safe_print(f"[ERR] {err}")
+        log_error(f"{err}")
         return False, err
 
 
@@ -217,7 +217,7 @@ def _install_staged_dir(staging, dest_dir):
         except PermissionError:
             if attempt < 2:
                 time.sleep(1)
-    safe_print(f"[WARN] 临时目录暂时无法清理，将在下次启动时重试: {staging}")
+    log_warn(f"临时目录暂时无法清理，将在下次启动时重试: {staging}")
 
 
 def _extract_runtime(zip_path, dest_dir):
@@ -230,7 +230,7 @@ def _extract_runtime(zip_path, dest_dir):
     installed = False
 
     try:
-        safe_print(f"[INFO] 开始解压运行时: {zip_path}")
+        safe_print(f"开始解压运行时: {zip_path}")
         if staging.exists():
             shutil.rmtree(staging)
         staging.mkdir(parents=True, exist_ok=True)
@@ -276,16 +276,16 @@ def _extract_runtime(zip_path, dest_dir):
         final_expected = dest_dir / ("python.exe" if os.name == "nt" else Path("bin") / "python3")
         if not final_expected.is_file():
             raise ValueError(f"运行时安装后未找到解释器: {final_expected}")
-        safe_print(f"[INFO] 运行时解压完成: {dest_dir} ({extracted} 文件)")
+        safe_print(f"运行时解压完成: {dest_dir} ({extracted} 文件)")
         return True, None
 
     except zipfile.BadZipFile as e:
         err = f"解压失败 (zip 文件损坏): {e}"
-        safe_print(f"[ERR] {err}")
+        log_error(f"{err}")
         return False, err
     except Exception as e:
         err = f"解压失败: {e}"
-        safe_print(f"[ERR] {err}")
+        log_error(f"{err}")
         return False, err
     finally:
         # 失败时一定清理临时目录；成功时 staging 已改名，不存在。
@@ -293,7 +293,7 @@ def _extract_runtime(zip_path, dest_dir):
             try:
                 shutil.rmtree(staging)
             except OSError as e:
-                safe_print(f"[WARN] 清理临时运行时目录失败: {e}")
+                log_warn(f"清理临时运行时目录失败: {e}")
 
 
 def _extract_wheels(zip_path):
@@ -325,15 +325,15 @@ def _extract_wheels(zip_path):
             raise ValueError("wheels 包为空")
         _install_staged_dir(staging, dest_dir)
         installed = True
-        safe_print(f"[INFO] wheels 解压完成: {dest_dir} ({count} 个 wheel)")
+        safe_print(f"wheels 解压完成: {dest_dir} ({count} 个 wheel)")
         return True, None
     except zipfile.BadZipFile as e:
         err = f"wheels 解压失败 (zip 文件损坏): {e}"
-        safe_print(f"[ERR] {err}")
+        log_error(f"{err}")
         return False, err
     except Exception as e:
         err = f"wheels 解压失败: {e}"
-        safe_print(f"[ERR] {err}")
+        log_error(f"{err}")
         return False, err
     finally:
         if not installed and staging.exists():
@@ -374,7 +374,7 @@ def _download_wheels_if_needed():
         _runtime_status["wheels_error"] = err
     if not ok:
         # wheels 是可选的增量资源；没有依赖的 App 仍可正常运行。
-        safe_print(f"[WARN] wheels 自动部署未完成: {err}")
+        log_warn(f"wheels 自动部署未完成: {err}")
     return ok, err
 
 
@@ -398,7 +398,7 @@ def download_runtime_async(callback=None):
             # 1. 检查全局 runtime；已有则跳过 runtime 下载，但继续检查 wheels。
             exists, _ = check_runtime()
             if exists:
-                safe_print("[INFO] 运行时已存在，跳过 runtime 下载")
+                safe_print("运行时已存在，跳过 runtime 下载")
                 runtime_ok = True
             else:
                 with _status_lock:
@@ -446,7 +446,7 @@ def download_runtime_async(callback=None):
 
         except Exception as e:
             err = f"运行时部署失败: {e}"
-            safe_print(f"[ERR] {err}")
+            log_error(f"{err}")
             with _status_lock:
                 _runtime_status["checking"] = False
                 _runtime_status["downloading"] = False
@@ -479,14 +479,14 @@ def repair_all_app_deps():
                 site = os.path.join(app.get("_dir") or "", "site")
                 if _installed_ok(site, deps):
                     continue
-                safe_print(f"[INFO] {app['id']} 依赖缺失，后台自动补装…")
+                safe_print(f"{app['id']} 依赖缺失，后台自动补装…")
                 ok, msg = install_app_deps(app)
                 if ok:
-                    safe_print(f"[INFO] {app['id']} 依赖补装完成 ({msg})")
+                    safe_print(f"{app['id']} 依赖补装完成 ({msg})")
                 else:
-                    safe_print(f"[WARN] {app['id']} 依赖补装失败: {msg}")
+                    log_warn(f"{app['id']} 依赖补装失败: {msg}")
         except Exception as e:
-            safe_print(f"[WARN] 依赖后台巡检失败: {e}")
+            log_warn(f"依赖后台巡检失败: {e}")
 
     threading.Thread(target=_worker, daemon=True).start()
 
@@ -502,7 +502,7 @@ def ensure_runtime():
         download_runtime_async()
         return True, path
 
-    safe_print("[INFO] 检测到运行时缺失，启动自动下载")
+    safe_print("检测到运行时缺失，启动自动下载")
     download_runtime_async()
     return False, None
 

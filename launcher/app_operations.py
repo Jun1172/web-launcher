@@ -14,7 +14,7 @@ import time
 import zipfile
 from pathlib import Path
 from . import config
-from .config import BASE, APPS_DIR, safe_print, vt, atomic_write_bytes
+from .config import BASE, APPS_DIR, log_error, log_warn, safe_print, vt, atomic_write_bytes
 from .app_registry import reload_apps, derive_group, find_app
 from .process_manager import close_app
 from .deps_installer import install_app_deps
@@ -231,7 +231,7 @@ def _do_install(aid):
         dok, dmsg = install_app_deps(
             app, progress_cb=lambda m: _report(aid, 92, f"安装依赖：{m}"))
         if not dok:
-            safe_print(f"[WARN] {aid} 依赖安装失败: {dmsg}")
+            log_warn(f"{aid} 依赖安装失败: {dmsg}")
             return False, f"应用已安装但依赖安装失败: {dmsg}"
     return True, "ok"
 
@@ -463,7 +463,7 @@ def _update_dev(meta, progress_cb=None):
                         shutil.rmtree(target, ignore_errors=True)
                     shutil.copytree(app_sub, target)
                 except Exception as e:
-                    safe_print(f"[WARN] 更新应用 {app_sub.name} 失败: {e}")
+                    log_warn(f"更新应用 {app_sub.name} 失败: {e}")
 
     # 覆盖 runtime/（内嵌 Python 运行时，存在即整体替换）add 261023
     remote_rt = unzipped / "runtime"

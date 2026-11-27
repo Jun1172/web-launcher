@@ -284,29 +284,6 @@ async function renderLayoutList(){
   const useLayoutDock = Array.isArray(ly.dock);
   const dockSet = new Set(ly.dock || []);
   const hiddenSet = new Set(ly.hidden || []);
-  const autoSet = new Set(ly.autostart || []);
-
-  /* 启动自动进入: 单选下拉(窗口唯一 → 唯一性), 插在应用列表上方 */
-  let aoRow = document.getElementById('autoOpenRow');
-  if (!aoRow) {
-    /* 原生 select 弹开的选项列表不吃页面背景, 白底+浅色字会看不清;
-     * 给 select 本体和 option 显式上主题色(跟随当前主题变量) */
-    if (!document.getElementById('autoOpenSelStyle')) {
-      const st=document.createElement('style'); st.id='autoOpenSelStyle';
-      st.textContent='#autoOpenSel{background:var(--panel-bg,rgba(24,37,64,.82));color:var(--text-primary,#f1f5f9)}'
-        +'#autoOpenSel option{background:var(--panel-bg,rgba(24,37,64,.82));color:var(--text-primary,#f1f5f9)}';
-      document.head.appendChild(st);
-    }
-    aoRow = document.createElement('div');
-    aoRow.id = 'autoOpenRow';
-    aoRow.style.cssText = 'display:flex;align-items:center;gap:10px;padding:10px 14px;font-size:13px;color:var(--text-secondary)';
-    aoRow.innerHTML = '<span style="white-space:nowrap">启动自动进入</span>' +
-      '<select id="autoOpenSel" style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid var(--border,rgba(128,128,128,.35));background:var(--panel-bg,rgba(24,37,64,.82));color:var(--text-primary);font-size:13px"></select>';
-    $('layList').parentNode.insertBefore(aoRow, $('layList'));
-  }
-  document.getElementById('autoOpenSel').innerHTML =
-    '<option value="">无（默认进桌面）</option>' +
-    apps.map(a=>'<option value="'+a.id+'"'+(ly.autoOpen===a.id?' selected':'')+'>'+esc(a.name)+'</option>').join('');
 
   box.innerHTML='';
   apps.forEach(a=>{
@@ -317,7 +294,6 @@ async function renderLayoutList(){
       '<span class="ic" style="color:'+(a.color||'#888')+'">'+iconHtml(a,'app-icon-image')+'</span>'+
       '<span class="nm">'+esc(a.name)+(a.system?'<small>系统</small>':'')+'</span>'+
       '<label class="cb"><input type="checkbox" data-id="'+a.id+'" data-field="dock" '+(inDock?'checked':'')+'> Dock</label>'+
-      '<label class="cb"><input type="checkbox" data-id="'+a.id+'" data-field="autostart" '+(autoSet.has(a.id)?'checked':'')+'> <span>自启</span></label>'+
       '<label class="cb hideLbl"><input type="checkbox" data-id="'+a.id+'" data-field="hidden" '+(isHidden?'checked':'')+'> <span>隐藏</span></label>';
     box.appendChild(row);
   });
@@ -332,24 +308,19 @@ async function toggleAllHidden(hide){
 }
 
 async function saveLayout(){
-  const dock=[], hidden=[], autostart=[];
+  const dock=[], hidden=[];
   document.querySelectorAll('#layList input[type=checkbox]').forEach(cb=>{
     const id=cb.dataset.id, f=cb.dataset.field;
     if(cb.checked){
       if(f==='dock') dock.push(id);
       if(f==='hidden') hidden.push(id);
-      if(f==='autostart') autostart.push(id);
     }
   });
-  /* 启动自动进入(唯一): 若目标应用未勾自启, 自动补上——否则每次启动都干等"拉起进程" */
-  const aoSel=document.getElementById('autoOpenSel');
-  const autoOpen=(aoSel&&aoSel.value)||'';
-  if(autoOpen&&!autostart.includes(autoOpen))autostart.push(autoOpen);
   try{
     const r=await fetch('/api/layout',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({dock, hidden, autostart, autoOpen})
+      body:JSON.stringify({dock, hidden})
     });
     const j=await r.json();
     if(j.ok){
@@ -417,21 +388,6 @@ initTheme();
 poll().then(async ()=>{
   if(typeof buildHome==='function')buildHome();
   setInterval(poll,2000);
-  /* 启动自动进入: layout.json autoOpen 指定的应用(唯一), 仅本次加载执行一次;
-   * /api/open 会自动拉起未运行的进程(等端口就绪再装 iframe)。
-   * 目标允许是隐藏应用: APPS 是过滤后的桌面列表, 找不到时再查 /api/apps?all=1 全量 */
-  try{
-    const ly=await fetch('/api/layout').then(r=>r.json());
-    const aid=ly.autoOpen;
-    if(aid){
-      let a=APPS.find(x=>x.id===aid);
-      if(!a){
-        const all=await fetch('/api/apps?all=1').then(r=>r.json()).catch(()=>null);
-        a=Array.isArray(all)?all.find(x=>x.id===aid):null;
-      }
-      if(a)openApp(a);
-    }
-  }catch(e){/* 布局读取失败不影响正常进桌面 */}
 });
 
 /* ── pywebview 窗口控制（自注入，reload 后不丢） ──

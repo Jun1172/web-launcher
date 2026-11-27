@@ -22,7 +22,7 @@ import sys
 import threading
 import time
 
-from .config import BASE as _LAUNCHER_ROOT, safe_print
+from .config import BASE as _LAUNCHER_ROOT, log_warn, rotate_log_file, safe_print
 
 procs = {}         # {app_id: subprocess.Popen}
 actual_ports = {}  # {app_id: 实际监听端口（int）}
@@ -91,7 +91,7 @@ def _init_job_object():
         _job_handle = job
     except Exception as e:
         _job_handle = None
-        safe_print(f"[WARN] Job Object 创建失败（launcher 被强杀时子进程可能残留）: {e}")
+        log_warn(f"Job Object 创建失败（launcher 被强杀时子进程可能残留）: {e}")
 
 
 def _assign_job_one(pid):
@@ -109,7 +109,7 @@ def _assign_job_one(pid):
             ok = kernel32.AssignProcessToJobObject(_job_handle, h)
             if not ok:
                 # 挂载失败 = 失去强杀兜底，值得留痕（此前静默吞掉，排障无据）
-                safe_print(f"[WARN] AssignProcessToJobObject({pid}) 失败 lasterr={ctypes.GetLastError()}")
+                log_warn(f"AssignProcessToJobObject({pid}) 失败 lasterr={ctypes.GetLastError()}")
             elif os.environ.get("LAUNCHER_JOB_DEBUG"):
                 safe_print(f"[DEBUG] AssignProcessToJobObject({pid}) OK")
         finally:
@@ -201,17 +201,16 @@ def _app_log_path(app):
 
 
 def _open_log(app):
-    """打开应用输出日志（append；超过 256KB 截断保留末尾 128KB）。"""
+    """打开应用输出日志（启动时按 512KB 轮转，保留最近 2 份备份）。
+
+    子进程直接持有文件句柄，运行中强行改路径会让它继续写旧文件，
+    因此轮转只在应用启动时进行；backup 文件为 app-output.log.1/.2。
+    """
     path = _app_log_path(app)
     if not path:
         return None
     try:
-        if os.path.exists(path) and os.path.getsize(path) > 256 * 1024:
-            with open(path, "rb") as f:
-                f.seek(-128 * 1024, os.SEEK_END)
-                tail = f.read()
-            with open(path, "wb") as f:
-                f.write(tail)
+        rotate_log_file(path, 512 * 1024, 2)
         return open(path, "ab", buffering=0)
     except OSError:
         return None
@@ -467,12 +466,12 @@ def open_app(app):
         app_dir = app.get("_dir") or ""
         site = os.path.join(app_dir, "site")
         if not _installed_ok(site, app["deps"]):
-            safe_print(f"[INFO] {aid} 依赖缺失，启动前自动安装…")
+            safe_print(f"{aid} 依赖缺失，启动前自动安装…")
             ok, msg = install_app_deps(app)
             if not ok:
                 return {"ok": False, "running": False, "port": None,
                         "reason": f"依赖自动安装失败: {msg}"}
-            safe_print(f"[INFO] {aid} 依赖自动安装完成 ({msg})")
+            safe_print(f"{aid} 依赖自动安装完成 ({msg})")
 
     with _lock:
         p = procs.get(aid)

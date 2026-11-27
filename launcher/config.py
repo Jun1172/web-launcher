@@ -363,7 +363,7 @@ reload_config()
 def atomic_write_bytes(path, data: bytes):
     """原子写文件：写临时文件后同盘 replace，避免半截文件。
 
-    全 launcher 统一的文件落盘方式（config.json / layout.json / 自更新覆盖等）。
+    全 launcher 统一的文件落盘方式（config.json / 自更新覆盖等）。
     """
     path = Path(path)
     tmp = path.with_name(path.name + ".tmp.new")

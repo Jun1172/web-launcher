@@ -8,7 +8,7 @@ launcher 默认监听 `127.0.0.1`，提供以下路由（均返回 JSON）。
 |------|------|------|
 | `/api/apps` | GET | 列出全部应用 + 运行状态（含 `running: bool`） |
 | `/api/layout` | GET | 读取用户布局（dock / hidden；未保存过 dock 为 null） |
-| `/api/layout` | POST | 保存布局配置（原子写 layout.json + reload_apps） |
+| `/api/layout` | POST | 保存布局配置（原子写 config.json 的 layout 节 + reload_apps） |
 | `/api/repo` | GET | 拉取远端仓库索引（含可升级标记） |
 | `/api/repo/config` | GET | 读取仓库 URL / BASIC 认证 / SSL 配置 |
 | `/api/repo/config` | POST | 保存仓库配置（原子写 config.json + reload） |

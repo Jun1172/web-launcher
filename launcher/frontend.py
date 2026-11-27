@@ -80,7 +80,7 @@ def _get_all_theme_blocks() -> str:
 
 
 def _get_theme(ly: dict) -> str:
-    """从 layout.json 内容取用户选择的主题；非法或缺失回退 DEFAULT_THEME。"""
+    """从用户布局配置取选择的主题；非法或缺失回退 DEFAULT_THEME。"""
     t = ly.get("theme")
     return t if t in THEMES else DEFAULT_THEME
 
@@ -92,7 +92,7 @@ def _themes_json() -> str:
 
 
 def _get_layout(ly: dict) -> str:
-    """从 layout.json 内容取用户选择的布局；非法或缺失回退 DEFAULT_LAYOUT。"""
+    """从用户布局配置取选择的布局；非法或缺失回退 DEFAULT_LAYOUT。"""
     l = ly.get("layout")
     return l if l in LAYOUTS else DEFAULT_LAYOUT
 
@@ -149,7 +149,7 @@ justify-content:center;height:100vh;margin:0;background:linear-gradient(160deg,{
 
 
 def render_home_html(title, version):
-    """构造桌面首页完整 HTML（按 layout.json 的 layout 字段选 layouts/<id>.html）。"""
+    """构造桌面首页完整 HTML（按用户布局的 layout 字段选 layouts/<id>.html）。"""
     from . import layout
     try:
         ly = layout.load_layout()  # 主题与布局共用一次读取

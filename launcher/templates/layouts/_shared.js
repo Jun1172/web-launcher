@@ -279,7 +279,7 @@ async function renderLayoutList(){
 
   if(!apps.length){ box.innerHTML='<div style="padding:14px;color:var(--text-secondary)">暂无应用</div>'; return; }
 
-  // layout.json 未保存过时 ly.dock 为 null → 用 app.json 的 dock 默认值显示
+  // 用户未保存过布局时 ly.dock 为 null → 用 app.json 的 dock 默认值显示
   // 一旦用户保存过（哪怕清空），ly.dock 是数组 → 按用户选择判定
   const useLayoutDock = Array.isArray(ly.dock);
   const dockSet = new Set(ly.dock || []);

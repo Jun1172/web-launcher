@@ -151,7 +151,7 @@ def reload_apps():
 
     扫描一次 _scan_all_apps() 后按 system 标记拆分两个列表，
     再调用 layout.apply_layout 覆盖 dock / 过滤 hidden
-    （layout.json 是用户级覆盖层，app.json 的 dock 是出厂默认）。
+    （用户布局是覆盖层，存于 config.json 的 layout 节；app.json 的 dock 是出厂默认）。
     """
     global system_apps, user_apps, all_apps
     from . import layout  # 延迟导入避免循环

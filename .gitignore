@@ -8,8 +8,6 @@ apps/user/file-demo/var
 *.spec
 dist
 layout.json
-apps/etws
-apps/general
 ros
 custom.md
 .preview
@@ -18,8 +16,8 @@ wheels
 .wheels-*
 game
 etws
+x08
 general
-ros
 rv1103
 
 # emoji 字体工程（Noto 完整字体 24MB，不入库；子集 woff2 保留）
@@ -31,3 +29,6 @@ launcher-1.1.4.exe
 tmp
 # 各应用 deps 自动安装的本地依赖目录（deps_installer 生成，可由 app.json 重生）
 site/
+
+# 发布机本机口令登记（含明文口令，勿提交/外发）
+publish_private.json

@@ -12,6 +12,17 @@
   python publish.py --all --dry-run         # 只打包全部 App，不上传
   python publish.py --sync                  # 对照远端 packages/ 清理 index.json 失效条目（会先确认）
 
+分组口令（私有分组）:
+  python publish.py --gen-code etws [x08 ...]  # 分组转私有：生成口令、加密清单上传、移出公开索引
+  python publish.py --gen-code etws            # 对已私有分组 = 轮换口令（清单用新口令重加密，旧口令当场失效）
+  python publish.py --public etws              # 分组转回公开：条目合并回公开索引、删除服务器加密清单（会先确认）
+
+  规则说明:
+  - 一次 --gen-code 只生成一个口令，作用于所列全部分组（不同团体按口令划范围）。
+  - 私有分组条目不进公开 index.json，只进服务器 private/<分组>.json.enc；
+    发布 App 时自动分流，无需额外操作。
+  - 口令登记在本机 publish_private.json（勿提交/外发）；口令发给人，谁有口令谁能解锁。
+
 Launcher 发布（只用这三种形式）:
   python publish.py --launcher                         # 构建并发布：zip、exe、runtime、wheels、index
   python publish.py --launcher --dry-run               # 只构建打包，不上传
@@ -680,9 +691,19 @@ def publish_one(app_dir, *, upload=True, index_override=None):
     return True, None, None
 
 def write_and_upload_index(index, index_tmp=None):
-    """写入本地 index_tmp 并上传到远端"""
+    """写入本地 index_tmp 并上传到远端。
+
+    上传前自动做"私有分流"：属于私有分组的条目不进公开 index.json，
+    而是合入本机登记并重加密上传对应 private/<分组>.json.enc。
+    """
     if index_tmp is None:
         index_tmp = BASE / "_index.json"
+    try:
+        public, changed = _split_private_from_index(index)
+        if changed:
+            index["apps"] = public
+    except Exception as e:
+        print(f"⚠ 私有分流失败（公开索引保持原样）: {e}")
     index_tmp.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"📋 上传更新后的 index.json → {SERVER}:{REMOTE}/index.json")
     subprocess.run(
@@ -691,6 +712,241 @@ def write_and_upload_index(index, index_tmp=None):
         encoding="utf-8", errors="replace",
     )
     print(f"   ✓ index.json 更新完成（{len(index.get('apps', []))} 个应用）")
+
+
+# ============================== 分组口令（私有分组） ==============================
+# 设计：
+#   - 私有分组的应用条目不进公开 index.json，改为用口令加密成
+#     private/<分组>.json.enc 放在同一仓库；口令发给人，谁有口令谁能解锁。
+#   - 服务器是纯静态目录，因此口令本体只存在于两处：本机登记文件
+#     publish_private.json（发布机）和用户 Launcher 本机 config.json。
+#   - private/index.json 是明文清单 {"groups": [...]}，仅暴露分组名，
+#     供 Launcher 知道该尝试解锁哪些文件（内容仍全部加密）。
+#   - --gen-code 私有化/轮换；--public 转回公开（条目合并回公开索引、删除加密清单）。
+#   - 发布 App 时 write_and_upload_index 自动分流，无需额外操作。
+
+PRIVATE_DIR = "private"
+PRIV_JSON = BASE / "publish_private.json"
+
+
+def _now():
+    return datetime.datetime.now().isoformat()
+
+
+def load_priv():
+    if PRIV_JSON.exists():
+        try:
+            return json.loads(PRIV_JSON.read_text(encoding="utf-8"))
+        except Exception:
+            print(f"⚠ {PRIV_JSON.name} 解析失败，按空登记处理")
+    return {"groups": {}}
+
+
+def save_priv(d):
+    PRIV_JSON.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _private_group_names(d):
+    return sorted(g for g, v in d.get("groups", {}).items() if (v or {}).get("code"))
+
+
+def _encrypt_manifest(password, apps):
+    from launcher.pwcrypto import encrypt
+    return encrypt(password, json.dumps(apps, ensure_ascii=False).encode("utf-8"))
+
+
+def _decrypt_manifest(password, blob):
+    from launcher.pwcrypto import decrypt
+    return json.loads(decrypt(password, blob).decode("utf-8"))
+
+
+def _scp(src, dst, *, timeout=30):
+    subprocess.run(
+        ["scp", str(src), str(dst)],
+        check=True, capture_output=True, text=True, timeout=timeout,
+        encoding="utf-8", errors="replace",
+    )
+
+
+def _upload_priv_blob(remote_name, blob):
+    tmp = BASE / ("_priv_" + remote_name.replace("/", "_"))
+    try:
+        tmp.write_bytes(blob)
+        subprocess.run(
+            ["ssh", SERVER, f"mkdir -p {REMOTE}/{PRIVATE_DIR}"],
+            check=False, capture_output=True, text=True, timeout=30,
+            encoding="utf-8", errors="replace",
+        )
+        _scp(tmp, f"{SERVER}:{REMOTE}/{remote_name}")
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _download_priv_blob(remote_name):
+    tmp = BASE / ("_priv_dl_" + remote_name.replace("/", "_"))
+    try:
+        _scp(f"{SERVER}:{REMOTE}/{remote_name}", tmp, timeout=60)
+        return tmp.read_bytes()
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _upload_priv_group_list(d):
+    """刷新 private/index.json（明文，仅分组名列表）。"""
+    _upload_priv_blob(f"{PRIVATE_DIR}/index.json", json.dumps(
+        {"groups": _private_group_names(d), "updated": _now()},
+        ensure_ascii=False).encode("utf-8"))
+
+
+def _load_group_manifest(d, group):
+    """取分组清单：优先本机登记缓存，缺失时用登记口令解密服务器清单恢复。"""
+    reg = d.get("groups", {}).get(group) or {}
+    apps = reg.get("apps")
+    if isinstance(apps, list):
+        return apps
+    code = reg.get("code")
+    if code:
+        try:
+            apps = _decrypt_manifest(code, _download_priv_blob(f"{PRIVATE_DIR}/{group}.json.enc"))
+            reg["apps"] = apps
+            return apps
+        except Exception as e:
+            print(f"   ⚠ 无法用登记口令恢复服务器清单: {e}")
+    return None
+
+
+def _split_private_from_index(index):
+    """把 index 里私有分组的条目摘出，合并进本机登记并重加密上传。
+
+    返回 (公开条目列表, 是否有变动)。供 write_and_upload_index 调用。
+    """
+    d = load_priv()
+    priv = set(_private_group_names(d))
+    if not priv:
+        return index.get("apps", []), False
+    public, touched = [], set()
+    for a in index.get("apps", []):
+        g = derive_group(a)
+        if g in priv:
+            touched.add(g)
+        else:
+            public.append(a)
+    if not touched:
+        return public, True
+    for g in touched:
+        reg = d["groups"].setdefault(g, {})
+        fresh = [a for a in index.get("apps", []) if derive_group(a) == g]
+        old = {a["id"]: a for a in (reg.get("apps") or [])}
+        for a in fresh:
+            old[a["id"]] = a          # 最新发布覆盖旧条目；其余保留
+        apps = list(old.values())
+        reg.update(code=reg.get("code") or "", apps=apps, updated=_now())
+        _upload_priv_blob(f"{PRIVATE_DIR}/{g}.json.enc",
+                          _encrypt_manifest(reg["code"], apps))
+        print(f"🔒 {g}: {len(fresh)} 个条目已分流到私有清单（公开索引不含）")
+    _upload_priv_group_list(d)
+    save_priv(d)
+    return public, True
+
+
+def cmd_gen_code(groups):
+    """--gen-code：私有化（生成口令+摘出公开索引）或轮换（重加密，旧口令失效）。
+
+    一次调用只生成一个口令，作用于所列全部分组——不同团体按口令划范围：
+    `--gen-code etws x08` 的口令能开两组；`--gen-code x08` 只开 x08。
+    对已私有的分组，本命令即轮换：清单用新口令重加密，旧口令当场失效。
+    """
+    import secrets as _secrets
+    groups = [str(g).strip() for g in groups if str(g).strip()]
+    if not groups:
+        print("ℹ 未指定分组")
+        return
+    code = _secrets.token_urlsafe(24)
+    d = load_priv()
+    index = index_tmp = None
+    made_public_change = False
+    done = []
+
+    for group in groups:
+        reg = d["groups"].get(group) or {}
+        if reg.get("code"):
+            apps = _load_group_manifest(d, group)
+            if apps is None:
+                print(f"❌ {group}: 本机登记与服务器清单均不可用，无法轮换（先用 --public 或手工恢复）")
+                continue
+            _upload_priv_blob(f"{PRIVATE_DIR}/{group}.json.enc", _encrypt_manifest(code, apps))
+            reg.update(code=code, apps=apps, updated=_now())
+            d["groups"][group] = reg
+            print(f"🔄 {group}: 已用新口令重加密，旧口令对 {group} 当场失效")
+        else:
+            if index is None:
+                print("📋 拉取远端 index.json...")
+                index, index_tmp = ensure_index()
+            apps = [a for a in index.get("apps", []) if derive_group(a) == group]
+            _upload_priv_blob(f"{PRIVATE_DIR}/{group}.json.enc", _encrypt_manifest(code, apps))
+            d["groups"][group] = {"code": code, "apps": apps, "updated": _now()}
+            if apps:
+                index["apps"] = [a for a in index["apps"] if derive_group(a) != group]
+                index["updated"] = _now()
+                made_public_change = True
+            print(f"🔒 {group}: 已转为私有（{len(apps)} 个应用移出公开索引）")
+        done.append(group)
+
+    if not done:
+        return
+    _upload_priv_group_list(d)
+    save_priv(d)
+    if made_public_change:
+        write_and_upload_index(index, index_tmp)
+    print(f"\n🔑 口令（覆盖 {', '.join(done)}，只显示这一次，请立即保存）:\n   {code}")
+    print("✅ 完成。登记文件:", PRIV_JSON.name, "· 当前私有分组:", ", ".join(_private_group_names(d)) or "（无）")
+
+
+def cmd_public(groups, *, yes=False):
+    """--public：分组转回公开。条目合并回公开 index.json，删除服务器加密清单。"""
+    d = load_priv()
+    todo = []
+    for group in groups:
+        group = str(group).strip()
+        if group not in d.get("groups", {}):
+            print(f"ℹ {group}: 本来就不是私有分组，跳过")
+            continue
+        apps = _load_group_manifest(d, group)
+        if not apps:
+            print(f"❌ {group}: 清单不可用（本机缓存缺失且服务器清单无法解密），无法转公开")
+            continue
+        todo.append((group, apps))
+    if not todo:
+        return True
+    if not yes:
+        names = ", ".join(g for g, _ in todo)
+        try:
+            ans = input(f"确认把分组 [{names}] 转回公开（合并 {sum(len(a) for _, a in todo)} 个应用进公开索引）？[y/N]: ").strip().lower()
+        except EOFError:
+            ans = ""
+        if ans not in ("y", "yes"):
+            print("已取消")
+            return False
+
+    index, index_tmp = ensure_index()
+    by_id = {a["id"]: a for a in index.get("apps", [])}
+    for group, apps in todo:
+        for a in apps:
+            by_id[a["id"]] = a
+        index["updated"] = _now()
+        subprocess.run(
+            ["ssh", SERVER, f"rm -f {REMOTE}/{PRIVATE_DIR}/{group}.json.enc"],
+            check=False, capture_output=True, text=True, timeout=30,
+            encoding="utf-8", errors="replace",
+        )
+        d["groups"].pop(group, None)
+        print(f"🌐 {group}: 已转公开（{len(apps)} 个应用合入公开索引，服务器加密清单已删除）")
+    index["apps"] = list(by_id.values())
+    _upload_priv_group_list(d)
+    save_priv(d)
+    write_and_upload_index(index, index_tmp)
+    print("✅ 完成")
+    return True
 
 
 def _list_remote_packages():
@@ -847,6 +1103,12 @@ def parse_args():
 
   python publish.py --sync                         对照远端 packages/ 清理 index.json 失效条目（会先确认）
 
+分组口令（私有分组）:
+  python publish.py --gen-code etws [x08 ...]      分组转私有：生成口令、加密清单上传、移出公开索引
+  python publish.py --gen-code etws                对已是私有的分组 = 轮换口令（旧口令当场失效）
+  python publish.py --public etws                  分组转回公开：条目合并回 index.json、删除加密清单
+  发布 App 时自动分流：私有分组的条目只进加密清单，不进公开 index.json。
+
 发布 Launcher 时会自动生成/上传:
   launcher-<version>.exe、runtime.zip、wheels-<平台>.zip、wheels/<平台>/*.whl
   --changelog 会先递增 patch 版本并写入更新说明。
@@ -859,6 +1121,10 @@ def parse_args():
     g.add_argument("--list", action="store_true", help="列出所有可发布的应用")
     g.add_argument("--launcher", action="store_true", help="打包并发布 launcher 主程序更新")
     g.add_argument("--sync", action="store_true", help="对照远端 packages/ 清理 index.json 中失效条目")
+    g.add_argument("--gen-code", nargs="+", metavar="分组",
+                   help="分组转私有：生成口令+加密清单上传+移出公开索引；已私有则轮换口令")
+    g.add_argument("--public", nargs="+", metavar="分组",
+                   help="分组转回公开：条目合并回公开索引、删除服务器加密清单（会先确认）")
 
     parser.add_argument("--dry-run", action="store_true", help="只打包不上传（App / Launcher 均适用）")
     # 兼容旧命令：--sync --yes / --sync --dry-run 仍可识别，但不再出现在帮助中。
@@ -1188,11 +1454,22 @@ def main():
         ok = sync_remote(dry_run=args.dry_run, yes=args.yes)
         sys.exit(0 if ok else 5)
 
+    if args.gen_code:
+        cmd_gen_code(args.gen_code)
+        return
+
+    if args.public:
+        ok = cmd_public(args.public, yes=args.yes)
+        sys.exit(0 if ok else 6)
+
     # 核心改动：支持 --group 参数
     has_filter = any([args.app_dir, args.all, args.group, args.list])
     if args.list or not has_filter:
         print("📋 可发布的应用清单:")
         print_apps_table(discover_apps("all"))
+        priv = _private_group_names(load_priv())
+        if priv:
+            print(f"\n🔒 私有分组（条目只进加密清单，不进公开索引）: {', '.join(priv)}")
         v = CONFIG.get("launcher", {}).get("version", "未配置")
         print(f"\n🖥️  Launcher 本地版本: {v}")
         print("\n常用命令:")

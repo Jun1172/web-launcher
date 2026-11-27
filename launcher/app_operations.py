@@ -18,6 +18,7 @@ from .config import BASE, APPS_DIR, log_error, log_warn, safe_print, vt, atomic_
 from .app_registry import reload_apps, derive_group, find_app
 from .process_manager import close_app
 from .deps_installer import install_app_deps
+from . import repo
 from .repo import repo_get, repo_index
 from .zipio import atomic_extract_zip, verify_sha256, find_unsafe_names
 
@@ -136,11 +137,11 @@ def start_launcher_update():
 
 # ━━━━━━━━━━━━━━━━━━━━━ 应用安装/更新 ━━━━━━━━━━━━━━━━━━━━━
 def _resolve_pkg_meta(aid):
-    """在 repo_index() 中查找 app 条目最新的元数据。
+    """在合并索引（公开 + 已解锁私有分组）中查找 app 条目最新的元数据。
     返回 (success, meta_for_unpack, msg)。
     """
     try:
-        idx = repo_index()
+        idx = repo.merged_index()
     except Exception as e:
         return False, None, f"连不上仓库: {e}"
         

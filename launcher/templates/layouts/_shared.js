@@ -299,6 +299,11 @@ async function renderLayoutList(){
   });
 }
 
+/* 勾选即保存: 任何 Dock/隐藏 勾选变化都即时生效, 无需保存按钮 */
+$('layList').addEventListener('change',e=>{
+  if(e.target.matches('input[type=checkbox][data-field]'))saveLayout();
+});
+
 /* 全部隐藏/全部显示: 只批量切换「隐藏」勾选并立即保存;
  * Dock 不受此按钮管理, 仍由列表里的 Dock 勾选单独控制 */
 async function toggleAllHidden(hide){
@@ -324,8 +329,7 @@ async function saveLayout(){
     });
     const j=await r.json();
     if(j.ok){
-      showToast('布局已保存');
-      closeLayout();
+      showToast('已保存');
       await poll();
       if(typeof buildHome==='function')buildHome();
     } else { alert('保存失败：'+j.msg); }

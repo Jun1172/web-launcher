@@ -37,6 +37,9 @@ python tools/package.py    # PyInstaller 构建 launcher.exe
 | 发布 Launcher（只构建） | `python publish.py --launcher --dry-run` |
 | 发布 Launcher（版本+1 并写更新说明） | `python publish.py --launcher --changelog "说明"` |
 | 清理远端失效索引条目 | `python publish.py --sync` |
+| 分组转私有（生成口令） | `python publish.py --gen-code etws x08` |
+| 轮换分组口令（旧口令失效） | `python publish.py --gen-code etws` |
+| 分组转回公开 | `python publish.py --public etws` |
 | 列出可发布应用 | `python publish.py --list` |
 | 重建 runtime / wheels | `python tools/bootstrap.py` |
 

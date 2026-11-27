@@ -382,6 +382,35 @@ def save_repo_config(url, auth_user, auth_pass, verify_ssl):
     reload_config()
 
 
+# ── 商店分组口令（私有分组解锁） ──────────────────────────────
+# 口令只存本机 config.json 的 store_codes 列表；不进仓库、不随包分发
+# （launcher OTA zip 打包 config.json 时会剥掉该字段）。
+
+def load_store_codes():
+    """读取本机已保存的分组口令列表（保持用户添加顺序）。"""
+    try:
+        codes = load_config().get("store_codes") or []
+    except Exception:
+        return []
+    return [str(c) for c in codes if str(c).strip()]
+
+
+def save_store_codes(codes):
+    """原子覆盖口令列表（顺序保留；去重去空）。"""
+    seen, out = set(), []
+    for c in codes or []:
+        c = str(c).strip()
+        if c and c not in seen:
+            seen.add(c)
+            out.append(c)
+    cfg = load_config()
+    cfg["store_codes"] = out
+    atomic_write_bytes(
+        CONFIG_JSON, json.dumps(cfg, ensure_ascii=False, indent=2).encode("utf-8")
+    )
+    return out
+
+
 def vt(version_str):
     """版本字符串 → 三元组 int，便于比较。缺段补 0，非数字忽略。
 

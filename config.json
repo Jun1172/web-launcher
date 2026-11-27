@@ -25,5 +25,6 @@
     "remote_path": "/var/www/repo",
     "packages_dir": "packages",
     "wheels_python": "3.11"
-  }
+  },
+  "store_codes": []
 }

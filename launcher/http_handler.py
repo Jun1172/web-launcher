@@ -14,6 +14,8 @@
   GET /api/launcher/update/progress → 查询 launcher 更新进度
   GET /api/repo/config          → 读取仓库地址/认证/SSL 配置
   POST /api/repo/config         → 保存仓库配置（原子写 config.json + reload）
+  GET /api/store/codes          → 已保存分组口令 + 各自解锁的分组/失效标记
+  POST /api/store/codes         → 添加/删除分组口令（action: add|remove）
   GET /stub?id=xxx              → stub 占位页
   GET /font/emoji.woff2         → 内置 emoji 字体子集（老系统图标豆腐块兜底）
 """
@@ -34,7 +36,7 @@ from .app_operations import (
     do_install, do_uninstall, get_progress,
     get_launcher_version_info, start_launcher_update, get_launcher_update_progress,
 )
-from .repo import repo_index
+from . import repo as repo_mod
 from .frontend import render_home_html, stub_html, TEMPLATES_DIR
 
 # /api/apps 允许暴露的应用字段白名单（避免把 app.json 中 env 等敏感字段发给前端）
@@ -63,6 +65,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(b)
+
+    def do_OPTIONS(self):  # noqa: N802
+        """CORS 预检：app 页面(如商店 8100 端口)跨源 POST JSON 到 launcher(8000)
+        时，浏览器会先发 OPTIONS。不响应预检会让 POST 直接 Failed to fetch。"""
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _html(self, html_text, status=200):
         b = html_text.encode("utf-8")
@@ -150,10 +163,11 @@ class Handler(BaseHTTPRequestHandler):
             self._binary(icon_path.read_bytes(), ctype, cache="no-store")
             return
 
-        # ── 仓库应用对比 ──
+        # ── 仓库应用对比（公开索引 + 已解锁私有分组合并视图）──
         if path == "/api/repo":
             try:
-                idx = repo_index()
+                idx = repo_mod.merged_index()
+                un = repo_mod.unlock_private()
             except Exception as ex:
                 self._json({"error": str(ex), "apps": []})
                 return
@@ -175,7 +189,30 @@ class Handler(BaseHTTPRequestHandler):
                     "installed": loc is not None,
                     "upgradable": bool(loc_v) and vt(remote_v) > vt(loc_v),
                 })
-            self._json({"apps": out})
+            self._json({
+                "apps": out,
+                "private": {
+                    "groups": sorted(un["groups"]),
+                    "dead_codes": sorted(un["dead"]),
+                },
+            })
+            return
+
+        # ── 商店分组口令：列表 / 添加 / 删除 ──
+        if path == "/api/store/codes":
+            codes = config.load_store_codes()
+            try:
+                un = repo_mod.unlock_private()
+            except Exception:
+                un = {"groups": {}, "dead": set(codes)}
+            by_code = {}
+            for g, code in un["groups"].items():
+                by_code.setdefault(code, []).append(g)
+            self._json({
+                "codes": codes,
+                "unlocked": {c: sorted(gs) for c, gs in by_code.items()},
+                "dead": sorted(set(codes) - set(by_code)),
+            })
             return
 
         # ── 仓库配置（供 settings 应用读写）──
@@ -366,6 +403,46 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True, "msg": "已保存，配置已实时刷新"})
             except Exception as e:
                 self._json({"ok": False, "msg": f"保存失败: {e}"})
+            return
+
+        # ── 商店分组口令：添加 / 删除（落盘本机 config.json）──
+        if path == "/api/store/codes":
+            action = str(data.get("action", ""))
+            code = str(data.get("code", "")).strip()
+            if action not in ("add", "remove"):
+                self._json({"ok": False, "msg": "action 必须为 add 或 remove"})
+                return
+            if not code:
+                self._json({"ok": False, "msg": "口令不能为空"})
+                return
+            codes = config.load_store_codes()
+            if action == "add":
+                if code in codes:
+                    self._json({"ok": True, "msg": "口令已存在", "groups": []})
+                    return
+                codes.append(code)
+                config.save_store_codes(codes)
+                try:
+                    un = repo_mod.unlock_private(force=True)
+                except Exception as e:
+                    self._json({"ok": True, "msg": "口令已保存（仓库暂不可达，稍后自动生效）", "groups": []})
+                    return
+                groups = sorted(g for g, c in un["groups"].items() if c == code)
+                if groups:
+                    self._json({"ok": True, "msg": "解锁成功", "groups": groups})
+                else:
+                    self._json({"ok": True, "msg": "口令已保存，但当前没有解不开任何分组（可能已轮换失效）", "groups": []})
+            else:
+                if code not in codes:
+                    self._json({"ok": False, "msg": "口令不存在"})
+                    return
+                codes.remove(code)
+                config.save_store_codes(codes)
+                try:
+                    repo_mod.unlock_private(force=True)
+                except Exception:
+                    pass
+                self._json({"ok": True, "msg": "口令已删除"})
             return
 
         # ── 保存用户布局配置（支持部分更新：dock/hidden/theme/layout 任一可选）──

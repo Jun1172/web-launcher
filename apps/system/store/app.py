@@ -292,6 +292,7 @@ body {
       <h1>🛒 应用商店</h1>
       <div class="sub" id="sub">正在加载…</div>
     </div>
+    <button class="refresh-btn" onclick="openCodeModal()">🔒 口令</button>
     <button class="refresh-btn" onclick="loadData()">⟳ 刷新</button>
   </div>
   
@@ -324,6 +325,27 @@ body {
     <div class="modalFoot">
       <button class="btnGhost" id="confirmCancel">取消</button>
       <button class="btnPri" id="confirmOk">确认执行</button>
+    </div>
+  </div>
+</div>
+
+<!-- 口令解锁弹窗 -->
+<div class="modalMask" id="codeMask" role="dialog">
+  <div class="modal confirm-modal" style="width:min(460px,92vw)">
+    <div class="modalHead" style="margin-bottom: 8px;">
+      <h2 style="margin:0;">🔒 分组口令</h2>
+      <button class="x" onclick="closeCodeModal()" aria-label="关闭">×</button>
+    </div>
+    <div class="msg" style="font-size:12.5px;color:var(--text-secondary);line-height:1.7">
+      输入分组口令解锁私有应用（例如公司内部分组）。口令只保存在本机。
+    </div>
+    <div style="display:flex;gap:8px">
+      <input class="search" id="codeInput" placeholder="粘贴口令…" style="padding:10px 14px" onkeydown="if(event.key==='Enter')addCode()">
+      <button class="btn btn-install" onclick="addCode()" style="flex-shrink:0">解锁</button>
+    </div>
+    <div class="sectionBox">
+      <h4>🗝 已保存的口令</h4>
+      <div id="codeList" style="font-size:12.5px;color:var(--text-secondary)">加载中…</div>
     </div>
   </div>
 </div>
@@ -442,6 +464,66 @@ function showConfirm(title, msg){
   });
 }
 
+/* ── 分组口令管理 ── */
+function maskCode(c){ c=String(c); return c.length<=8 ? '••••' : c.slice(0,4)+'••••'+c.slice(-4); }
+function openCodeModal(){
+  document.getElementById('codeMask').classList.add('show');
+  loadCodes();
+}
+function closeCodeModal(){ document.getElementById('codeMask').classList.remove('show'); }
+async function loadCodes(){
+  const box = document.getElementById('codeList');
+  try{
+    const r = await api('/api/store/codes');
+    if(!r.codes || !r.codes.length){ box.innerHTML = '还没有保存的口令'; return; }
+    box.innerHTML = r.codes.map(c => {
+      const gs = (r.unlocked && r.unlocked[c] || []);
+      const dead = (r.dead || []).includes(c);
+      const badge = gs.length
+        ? `<span style="color:var(--success)">已解锁: ${gs.map(esc).join('、')}</span>`
+        : (dead ? '<span style="color:var(--danger)">已失效</span>' : '<span style="opacity:.6">未解锁任何分组</span>');
+      return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--glass-border)">
+        <code style="flex:1">${esc(maskCode(c))}</code>${badge}
+        <button class="btn btn-uninstall" style="padding:4px 10px" onclick="removeCode('${esc(c)}')">删除</button>
+      </div>`;
+    }).join('');
+  }catch(e){ box.textContent = '读取失败: ' + e.message; }
+}
+async function addCode(){
+  const input = document.getElementById('codeInput');
+  const code = input.value.trim();
+  if(!code){ input.focus(); return; }
+  setBusy('验证口令…');
+  try{
+    const r = await fetch(LAUNCHER_URL + '/api/store/codes', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({action:'add', code})
+    }).then(x => x.json());
+    clearBusy();
+    input.value = '';
+    if(r.groups && r.groups.length){
+      alert('✅ 解锁成功: ' + r.groups.join('、'));
+      closeCodeModal();
+      loadData();
+    } else {
+      alert(r.msg || '口令未解锁任何分组');
+      loadCodes();
+    }
+  }catch(e){ clearBusy(); alert('请求失败: ' + e.message); }
+}
+async function removeCode(code){
+  setBusy('删除口令…');
+  try{
+    await fetch(LAUNCHER_URL + '/api/store/codes', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({action:'remove', code})
+    }).then(x => x.json());
+  }catch(e){/* 忽略 */}
+  clearBusy();
+  loadCodes();
+  loadData();
+}
+
 /* ── 主数据加载 ── */
 async function loadData(){
   document.getElementById('sub').textContent = '正在连接 Launcher 获取数据…';
@@ -466,7 +548,9 @@ async function loadData(){
     updateGroups();
     
     const installedCount = installedApps.filter(a => !a.system).length;
-    document.getElementById('sub').textContent = `共 ${repoApps.length} 个应用 · 已安装 ${installedCount} 个`;
+    const privGroups = (repo.private && repo.private.groups) || [];
+    document.getElementById('sub').textContent = `共 ${repoApps.length} 个应用 · 已安装 ${installedCount} 个`
+      + (privGroups.length ? ` · 🔒 已解锁: ${privGroups.join('、')}` : '');
     updateCounts();
     render();
   } catch(e) {
@@ -633,7 +717,8 @@ function closeDetail(){
   DETAIL_APP = null;
 }
 document.getElementById('detailMask').addEventListener('click', e => { if(e.target.id === 'detailMask') closeDetail(); });
-window.addEventListener('keydown', e => { if(e.key === 'Escape') { closeDetail(); document.getElementById('confirmMask').classList.remove('show'); } });
+document.getElementById('codeMask').addEventListener('click', e => { if(e.target.id === 'codeMask') closeCodeModal(); });
+window.addEventListener('keydown', e => { if(e.key === 'Escape') { closeDetail(); closeCodeModal(); document.getElementById('confirmMask').classList.remove('show'); } });
 
 /* ── 事件委托 ── */
 document.addEventListener('click', async (e) => {

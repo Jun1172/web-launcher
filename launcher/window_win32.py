@@ -14,7 +14,7 @@ import time
 import ctypes
 from ctypes import wintypes
 
-from .config import LAUNCHER_TITLE, log_debug, log_warn, safe_print
+from .config import LAUNCHER_TITLE, log_debug
 
 IS_WIN = platform.system() == "Windows"
 

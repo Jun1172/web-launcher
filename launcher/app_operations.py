@@ -3,10 +3,11 @@
 do_install(aid):              安装（升级）应用到最新版本（带进度上报）
 do_uninstall(aid):            卸载普通应用（受保护分组拒绝）
 get_launcher_version_info():  读取本地+远端 launcher 版本，比较是否可升级
-do_launcher_update():         下载远端 launcher zip → 校验 → bak → 覆盖
+do_launcher_update():         下载新版 launcher（源码态覆盖 zip / 打包态存为带版本号 exe）
 get_progress(aid):            查询安装进度（供 /api/install/progress 轮询）
 """
 import json
+import re
 import shutil
 import sys
 import threading
@@ -14,7 +15,7 @@ import time
 import zipfile
 from pathlib import Path
 from . import config
-from .config import BASE, APPS_DIR, log_error, log_warn, safe_print, vt, atomic_write_bytes
+from .config import BASE, APPS_DIR, log_warn, vt, atomic_write_bytes
 from .app_registry import reload_apps, derive_group, find_app
 from .process_manager import close_app
 from .deps_installer import install_app_deps
@@ -63,12 +64,11 @@ _UPDATE_STATE = {
     "done": False,
     "ok": None,
     "msg": "",
-    "restart": False,
 }
 _update_lock = threading.Lock()
 
 
-def _set_update_progress(percent, stage, done=False, ok=None, msg="", restart=False):
+def _set_update_progress(percent, stage, done=False, ok=None, msg=""):
     with _update_lock:
         _UPDATE_STATE.update({
             "running": not done,
@@ -77,7 +77,6 @@ def _set_update_progress(percent, stage, done=False, ok=None, msg="", restart=Fa
             "done": done,
             "ok": ok,
             "msg": msg,
-            "restart": restart,
         })
 
 
@@ -118,15 +117,15 @@ def start_launcher_update():
         if _UPDATE_STATE["running"]:
             return {"ok": True, "started": False, "msg": "更新已经在进行中"}
         _UPDATE_STATE.update({"running": True, "percent": 1, "stage": "准备更新",
-                              "done": False, "ok": None, "msg": "", "restart": False})
+                              "done": False, "ok": None, "msg": ""})
 
     def _worker():
         try:
-            ok, msg, restart = do_launcher_update(
+            ok, msg, _ = do_launcher_update(
                 progress_cb=lambda p, s: _set_update_progress(p, s))
             _set_update_progress(100 if ok else get_launcher_update_progress()["percent"],
                                  "更新完成" if ok else "更新失败", done=True,
-                                 ok=ok, msg=msg, restart=restart)
+                                 ok=ok, msg=msg)
         except Exception as e:
             _set_update_progress(get_launcher_update_progress()["percent"], "更新失败",
                                  done=True, ok=False, msg=str(e))
@@ -344,7 +343,12 @@ def do_launcher_update(progress_cb=None):
 
 
 def _update_frozen_repo(meta, progress_cb=None):
-    """从 Repo 的 binary 字段下载 launcher.exe，并安排替换重启。"""
+    """打包态更新：下载新版 exe，存为带版本号的文件（如 launcher-1.1.17.exe）。
+
+    不做自动替换、不生成任何临时脚本：新旧 exe 共存于程序目录，
+    用户关闭当前程序后自行运行新版即可。这消除了"下载完成却替换失败"
+    这一整类问题（文件锁 / 杀软拦截 / 进程退出时机），流程可预期、可回退。
+    """
     binary = meta.get("binary")
     if not binary:
         return False, "Repo 的 launcher 条目没有 binary，无法更新已打包的 launcher.exe；请发布 exe 二进制", False
@@ -361,24 +365,56 @@ def _update_frozen_repo(meta, progress_cb=None):
             return False, f"launcher.exe {err}", False
     if not data.startswith(b"MZ"):
         return False, "Repo 下载的 launcher binary 不是有效的 Windows exe", False
-    new_exe = Path(sys.executable).parent / "launcher.new"
+
+    # 版本号只允许出现在文件名的安全字符，防路径注入
+    raw_ver = str(meta.get("version") or "")
+    safe_ver = re.sub(r"[^A-Za-z0-9._-]", "", raw_ver)
+    if not safe_ver:
+        return False, f"远端版本号非法: {raw_ver!r}", False
+    new_exe = Path(sys.executable).parent / f"launcher-{safe_ver}.exe"
     try:
         new_exe.write_bytes(data)
     except OSError as e:
-        return False, f"写入待更新 launcher 失败: {e}", False
-    # 版本/发布时间/更新说明已随 exe 烘焙（launcher/_version.py），替换后自然正确，
-    # 无需也不应改写用户的 config.json
-    from . import updater
+        return False, f"保存新版 launcher 失败: {e}", False
+
     if progress_cb:
-        progress_cb(88, "准备替换并重启")
-    ok, msg = updater.launch_self_update(new_exe)
-    if ok:
-        # 真正自动重启：updater.bat 在等本进程退出。给 HTTP 响应 1.5s 送达 UI
-        # （"更新完成"提示/进度收尾）后强制退出，脚本随即替换 exe 并重新启动。
-        import os as _os
-        threading.Timer(1.5, lambda: _os._exit(0)).start()
-        return True, f"已从 Repo 下载 launcher v{meta.get('version', '?')}，程序将自动重启", True
-    return False, msg, False
+        progress_cb(95, "下载完成")
+    return True, (
+        f"新版 launcher v{safe_ver} 已下载: {new_exe.name}。"
+        "关闭当前程序后运行它即可完成升级，旧版本保留可随时切回"
+    ), False
+
+
+# 旧版"自动替换"更新机制（launcher.new / updater.bat / .old 备份 / 独立
+# stdout 日志）的遗留残留。新机制不再产生这些文件；启动时扫一次清掉即可。
+_LEGACY_UPDATE_NAMES = (
+    "launcher.new",
+    "updater.bat",
+    "updater.sh",
+    "updater-trace.log",
+    "launcher.exe.old",
+    "launcher.old",
+    "launcher-stdout.log",
+    "launcher-stdout.log.1",
+    "launcher-stdout.log.2",
+)
+
+
+def cleanup_legacy_update_artifacts():
+    """清扫旧版自更新机制遗留的临时文件（启动时调用一次）。"""
+    base = Path(sys.executable).parent if getattr(sys, "frozen", False) else BASE
+    removed = []
+    for name in _LEGACY_UPDATE_NAMES:
+        p = base / name
+        try:
+            if p.exists():
+                p.unlink()
+                removed.append(name)
+        except OSError:
+            continue
+    if removed:
+        log_warn(f"清扫旧版更新机制遗留文件: {', '.join(removed)}")
+    return removed
 
 
 def _update_dev(meta, progress_cb=None):

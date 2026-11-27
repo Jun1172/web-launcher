@@ -582,7 +582,7 @@ async function doUpdate(){
           clearInterval(timer);
           if(p.ok){
             st.className='status-line ok';
-            st.innerHTML='✅ '+esc(p.msg||'更新成功')+(p.restart?'<br><b style="color:var(--warning);margin-top:6px;display:inline-block">🔄 Launcher 将在数秒后自动关闭并重启，无需手动操作</b>':'');
+            st.innerHTML='✅ '+esc(p.msg||'更新成功')+'<br><b style="color:var(--warning);margin-top:6px;display:inline-block">📦 关闭当前程序后，运行下载好的新版 exe 即可完成升级（旧版本保留，可随时切回）</b>';
             btn.textContent='更新完成';
             showToast('更新成功！');
           }else{

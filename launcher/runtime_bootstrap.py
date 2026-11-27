@@ -21,7 +21,7 @@ import threading
 import time
 from pathlib import Path
 
-from .config import BASE, REPO_URL, log_debug, log_error, log_warn, safe_print, SSL_CTX
+from .config import BASE, REPO_URL, log_error, log_warn, safe_print, SSL_CTX
 
 # 运行时状态
 _runtime_status = {

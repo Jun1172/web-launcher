@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
 from . import config
-from .config import log_error, safe_print
+from .config import log_error
 from . import app_registry
 from .config import vt
 from .app_registry import find_app

@@ -17,17 +17,16 @@ import socket
 import sys
 import threading
 import time
-from pathlib import Path
 
 from http.server import ThreadingHTTPServer
 
 from .config import (
     LAUNCHER_HOST, LAUNCHER_PORT, LAUNCHER_TITLE, LAUNCHER_VERSION,
-    get_log_stream, log_debug, log_error, log_warn, safe_print,
+    get_log_stream, log_error, log_warn, safe_print,
 )
 from .process_manager import terminate_all
 from .http_handler import Handler
-from .updater import cleanup_update_artifacts
+from .app_operations import cleanup_legacy_update_artifacts
 from . import window_win32
 from . import runtime_bootstrap
 
@@ -168,9 +167,8 @@ def _acquire_single_instance():
 def main():
     _redirect_stdout_if_needed()
 
-    # 0. 清理上次 OTA 遗留的 launcher.new / updater 脚本 / .old 备份 /
-    #    旧版 launcher-stdout.log，保证程序目录不长期多出临时文件。
-    cleanup_update_artifacts()
+    # 0. 清理旧版自动替换更新机制的遗留文件（launcher.new / updater.bat 等）
+    cleanup_legacy_update_artifacts()
 
     # 0. 单实例锁：已有实例在运行则直接退出，给出明确提示
     _acquired, _mutex_handle = _acquire_single_instance()

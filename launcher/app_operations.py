@@ -366,6 +366,23 @@ def _update_frozen_repo(meta, progress_cb=None):
         new_exe.write_bytes(data)
     except OSError as e:
         return False, f"写入待更新 launcher 失败: {e}", False
+    # 把远端版本信息写回本地 config.json 的 launcher 节：exe 替换后
+    # 即使旧版 exe 没有烘焙版本号，UI 也能显示正确版本、不重复升级
+    try:
+        cfg_path = BASE / "config.json"
+        if cfg_path.exists():
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            launcher = dict(cfg.get("launcher") or {})
+            launcher["version"] = meta.get("version") or launcher.get("version")
+            launcher["released"] = meta.get("released") or launcher.get("released")
+            launcher["changelog"] = meta.get("changelog") or launcher.get("changelog")
+            cfg["launcher"] = launcher
+            atomic_write_bytes(
+                cfg_path, json.dumps(cfg, ensure_ascii=False, indent=2).encode("utf-8")
+            )
+            config.reload_config()
+    except Exception as e:
+        log_warn(f"更新后回写版本信息失败（不影响更新本身）: {e}")
     from . import updater
     if progress_cb:
         progress_cb(88, "准备替换并重启")

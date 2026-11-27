@@ -1229,6 +1229,16 @@ def build_launcher_binary(version):
     spec = BASE / "launcher.spec"
     if not spec.exists():
         raise FileNotFoundError(f"未找到构建配置: {spec}")
+    # 把版本信息烘焙进 exe：launcher/_version.py 会被 PyInstaller 静态分析收进包内，
+    # 运行期 frozen 模式优先读它，避免"版本号跟着 config.json 走"导致更新后显示旧版本
+    _version_py = BASE / "launcher" / "_version.py"
+    _version_py.write_text(
+        "# 由 publish.py 在构建时自动生成，勿手改/勿提交\n"
+        f"VERSION = {json.dumps(version)}\n"
+        f"RELEASED = {json.dumps(CONFIG.get('launcher', {}).get('released', ''))}\n"
+        f"CHANGELOG = {json.dumps(CONFIG.get('launcher', {}).get('changelog', ''))}\n",
+        encoding="utf-8",
+    )
     publish_dist = BASE / ".publish-dist"
     publish_work = BASE / ".publish-build"
     shutil.rmtree(publish_dist, ignore_errors=True)

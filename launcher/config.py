@@ -329,6 +329,19 @@ def reload_config():
     LAUNCHER_CHANGELOG = LAUNCHER_CFG.get("changelog", "")
     LAUNCHER_RELEASED = LAUNCHER_CFG.get("released", "")
 
+    # 编译态（PyInstaller onefile）：优先读构建时烘焙进 exe 的版本信息
+    # （publish.py 生成 launcher/_version.py 并打入包内），避免版本号跟着
+    # config.json 走 —— exe 已替换而 config 未更新时会显示旧版本、重复升级
+    if getattr(sys, "frozen", False):
+        try:
+            from ._version import VERSION as _bv, RELEASED as _br, CHANGELOG as _bc
+        except ImportError:
+            pass
+        else:
+            LAUNCHER_VERSION = _bv or LAUNCHER_VERSION
+            LAUNCHER_RELEASED = _br or LAUNCHER_RELEASED
+            LAUNCHER_CHANGELOG = _bc or LAUNCHER_CHANGELOG
+
     REPO_URL = REPO_CFG.get("url", "")
     REPO_AUTH = REPO_CFG.get("auth")
     VERIFY_SSL = REPO_CFG.get("verify_ssl", False)

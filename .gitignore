@@ -35,3 +35,8 @@ publish_private.json
 
 # 本机个性化配置（launcher 首次运行自动创建；含发布服务器等私有信息，勿入库）
 config.json
+
+# 构建产物与发布临时目录
+launcher/_version.py
+.publish-dist
+.publish-build

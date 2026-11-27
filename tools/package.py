@@ -8,7 +8,6 @@
 注意：打包机需已安装 PyInstaller（pip install pyinstaller）。
 """
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -33,10 +32,11 @@ def main():
             return 1
 
     sep = os.pathsep  # --add-data 的分隔符：Windows 用 ';'，POSIX 用 ':'
+    # 不打包 config.json：它只属于本机（含 store_codes 等私有信息），
+    # 首次运行时由 launcher 自己生成默认配置。
     args = ["-F", "-w",
             "--add-data", "launcher/templates%slauncher/templates" % sep,
             "--add-data", "apps/system%sapps/system" % sep,
-            "--add-data", "config.json%s." % sep,
             "--collect-submodules=webview",
             "--clean"]
     if IS_WIN:
@@ -56,8 +56,8 @@ def main():
         print("[ERROR] PyInstaller 打包失败。")
         return 1
 
-    shutil.copy2(ROOT / "config.json", DIST / "config.json")
     print("[OK] 打包完成: %s" % OUT)
+    print("[提醒] config.json 不再随包分发；首次运行会在 exe 同目录自动生成。")
     return 0
 
 

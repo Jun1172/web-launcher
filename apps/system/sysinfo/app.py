@@ -491,16 +491,17 @@ function renderLauncherUpdate(d){
   UPD = d || null;
   const local = d?.local || STATIC.launcher_version;
   const remote = d?.remote || '—';
+  const releasedL = d?.released_local || STATIC.launcher_released || '';
   const releasedR = d?.released_remote || '—';
   const upgradable = !!(d && d.upgradable);
   const err = d?.error;
-  renderStatic(local, d?.released_local || STATIC.launcher_released);
+  renderStatic(local, releasedL);
 
   document.getElementById('updGrid').innerHTML = `
     <div class="upd-cell">
       <div class="lb">当前版本</div>
       <div class="vl">v${esc(local)}</div>
-      <div class="sub">${esc(STATIC.launcher_released || '发布时间未知')}</div>
+      <div class="sub">${esc(releasedL || '发布时间未知')}</div>
     </div>
     <div class="upd-cell ${upgradable ? 'new-ver' : ''}">
       <div class="lb">最新版本</div>

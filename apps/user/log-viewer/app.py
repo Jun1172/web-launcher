@@ -42,7 +42,7 @@ def collect_log_files():
     """扫描常见日志文件路径，返回 [{path, name, size, mtime}]"""
     candidates = []
 
-    # 1) launcher.log / launcher-stdout.log：从脚本目录向上逐级查找（同目录或上级）
+    # 1) launcher.log；launcher-stdout.log 只是旧版遗留，存在时仍可查看
     for d in (HERE, HERE.parent, HERE.parent.parent, BASE):
         for name in ("launcher.log", "launcher-stdout.log"):
             candidates.append(d / name)

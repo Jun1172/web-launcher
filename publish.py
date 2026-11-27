@@ -29,10 +29,11 @@ Launcher 发布（只用这三种形式）:
   python publish.py --launcher --changelog "更新说明"  # 递增 patch 版本 + 写入说明，再构建并发布
 
 自动版本规则:
-  带 --changelog 时自动把 launcher.version 的 patch +1（1.1.0 → 1.1.1），
-  同步更新 config.json 的 launcher.released 和 launcher.changelog，
+  带 --changelog 时自动把版本 patch +1（1.1.0 → 1.1.1），
+  同步更新构建元数据 launcher/_version.py（version/released/changelog），
   并让 zip、exe、Repo index.json 使用同一版本和更新说明。
-  不带 --changelog 时沿用 config.json 里的当前版本直接发布。
+  不带 --changelog 时沿用 launcher/_version.py 的当前版本直接发布。
+  config.json 只存本机配置，不参与版本管理，也不随包分发。
 
 Launcher 发布会自动处理:
   - launcher-<version>.zip：源码/资源 OTA 包
@@ -191,6 +192,38 @@ REPO_CFG = CONFIG.get("repo", {})
 SERVER = PUBLISH_CFG.get("server", "ubuntu@1.15.30.237")
 REMOTE = PUBLISH_CFG.get("remote_path", "/var/www/repo")
 PACKAGES_DIR = PUBLISH_CFG.get("packages_dir", "packages")
+
+# 版本信息属于构建产物，不属于用户配置：唯一来源是 launcher/_version.py。
+RELEASE_FILE = BASE / "launcher" / "_version.py"
+
+
+def load_release():
+    """读取构建时生成的版本元数据；缺失时返回 0.0.0（新克隆仓库的正常状态）。"""
+    if RELEASE_FILE.exists():
+        try:
+            ns = {}
+            exec(compile(RELEASE_FILE.read_text(encoding="utf-8"),
+                         str(RELEASE_FILE), "exec"), ns)
+            return {
+                "version": str(ns.get("VERSION") or "0.0.0"),
+                "released": str(ns.get("RELEASED") or ""),
+                "changelog": str(ns.get("CHANGELOG") or ""),
+            }
+        except Exception as e:
+            print(f"⚠ {RELEASE_FILE.name} 读取失败，按 0.0.0 处理: {e}")
+    return {"version": "0.0.0", "released": "", "changelog": ""}
+
+
+def save_release(version, released, changelog=""):
+    """把版本/发布时间/更新说明写入构建元数据，供源码运行、zip、exe 共用。"""
+    RELEASE_FILE.write_text(
+        "# 由 publish.py 在构建时自动生成，勿手改/勿提交\n"
+        f"VERSION = {json.dumps(str(version))}\n"
+        f"RELEASED = {json.dumps(str(released))}\n"
+        f"CHANGELOG = {json.dumps(str(changelog))}\n",
+        encoding="utf-8",
+    )
+
 
 def sha256(path):
     h = hashlib.sha256()
@@ -1058,28 +1091,19 @@ def sync_remote(*, dry_run=False, yes=False):
     return True
 
 def auto_bump_launcher_version(changelog=""):
-    """将 launcher 版本自动递增一个 patch，并更新 released/changelog。
+    """将版本自动递增一个 patch，并更新 released/changelog。
 
     例：1.1.0 -> 1.1.1；非标准版本会明确报错，避免生成不可预期版本号。
-    config.json 会在构建前写入，保证 zip/exe/本地配置三者一致。
+    只写 launcher/_version.py（构建元数据），不碰本机 config.json。
     """
-    global CONFIG
-    launcher = dict(CONFIG.get("launcher") or {})
-    current = str(launcher.get("version") or "").strip()
+    release = load_release()
+    current = release["version"].strip()
     parts = current.split(".")
     if len(parts) != 3 or not all(p.isdigit() for p in parts):
-        raise ValueError(f"当前 launcher.version 不是 x.y.z 格式: {current!r}")
+        raise ValueError(f"当前构建版本不是 x.y.z 格式: {current!r}")
     next_version = f"{int(parts[0])}.{int(parts[1])}.{int(parts[2]) + 1}"
     released = datetime.datetime.now().isoformat(timespec="seconds")
-    launcher["version"] = next_version
-    launcher["released"] = released
-    if changelog:
-        launcher["changelog"] = changelog
-    cfg = dict(CONFIG)
-    cfg["launcher"] = launcher
-    CONFIG_JSON.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-    CONFIG.clear()
-    CONFIG.update(cfg)
+    save_release(next_version, released, changelog or release["changelog"])
     return next_version, released
 
 
@@ -1100,6 +1124,7 @@ def parse_args():
   python publish.py --launcher                      构建并发布 Launcher（含 exe/runtime/wheels）
   python publish.py --launcher --dry-run            只构建打包，不上传
   python publish.py --launcher --changelog \"说明\"  递增 patch 版本、写入说明，再构建并发布
+  版本信息只写 launcher/_version.py，不写 config.json，也不随包分发 config.json。
 
   python publish.py --sync                         对照远端 packages/ 清理 index.json 失效条目（会先确认）
 
@@ -1111,7 +1136,8 @@ def parse_args():
 
 发布 Launcher 时会自动生成/上传:
   launcher-<version>.exe、runtime.zip、wheels-<平台>.zip、wheels/<平台>/*.whl
-  --changelog 会先递增 patch 版本并写入更新说明。
+  --changelog 会先递增 patch 版本并写入更新说明（launcher/_version.py）。
+  config.json 是本机配置，不上传、不随包分发、OTA 也不覆盖。
 """
     )
     g = parser.add_mutually_exclusive_group()
@@ -1130,7 +1156,7 @@ def parse_args():
     # 兼容旧命令：--sync --yes / --sync --dry-run 仍可识别，但不再出现在帮助中。
     parser.add_argument("--yes", "-y", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--changelog", type=str, default="",
-                        help="Launcher 更新说明；同时自动递增 patch 版本（仅配合 --launcher）")
+                        help="Launcher 更新说明；同时自动递增 patch 版本并写入构建元数据（仅配合 --launcher）")
     # 兼容旧命令：--launcher 现在默认构建，--changelog 现在默认递增版本。
     # 不再出现在 --help 中，避免把简单流程讲复杂。
     parser.add_argument("--build", action="store_true", help=argparse.SUPPRESS)
@@ -1160,10 +1186,10 @@ def build_runtime_zip() -> Path | None:
     return zip_path
 
 
-def build_launcher_zip(version: str, changelog: str) -> Path:
-    """把 launcher 基础文件打包成 zip"""
+def build_launcher_zip(version: str) -> Path:
+    """把 launcher 基础文件打包成 zip（不含本机 config.json）"""
     include_patterns = [
-        "launcher.py", "config.json", "README.md",
+        "launcher.py", "README.md",
         "apps/README.md",
     ]
     
@@ -1206,17 +1232,6 @@ def build_launcher_zip(version: str, changelog: str) -> Path:
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         for rel in files:
             full = BASE / rel
-            if rel == Path("config.json"):
-                try:
-                    cfg = json.loads(full.read_text(encoding="utf-8"))
-                except Exception:
-                    cfg = {}
-                safe_cfg = {
-                    "launcher": cfg.get("launcher", {}),
-                    "repo": {"url": cfg.get("repo", {}).get("url", ""), "verify_ssl": cfg.get("repo", {}).get("verify_ssl", False)},
-                }
-                z.writestr(rel.as_posix(), json.dumps(safe_cfg, ensure_ascii=False, indent=2))
-                continue
             z.write(full, rel.as_posix())
     return zip_path
 
@@ -1230,15 +1245,9 @@ def build_launcher_binary(version):
     if not spec.exists():
         raise FileNotFoundError(f"未找到构建配置: {spec}")
     # 把版本信息烘焙进 exe：launcher/_version.py 会被 PyInstaller 静态分析收进包内，
-    # 运行期 frozen 模式优先读它，避免"版本号跟着 config.json 走"导致更新后显示旧版本
-    _version_py = BASE / "launcher" / "_version.py"
-    _version_py.write_text(
-        "# 由 publish.py 在构建时自动生成，勿手改/勿提交\n"
-        f"VERSION = {json.dumps(version)}\n"
-        f"RELEASED = {json.dumps(CONFIG.get('launcher', {}).get('released', ''))}\n"
-        f"CHANGELOG = {json.dumps(CONFIG.get('launcher', {}).get('changelog', ''))}\n",
-        encoding="utf-8",
-    )
+    # 运行期源码态/打包态都只认它，不读 config.json。
+    release = load_release()
+    save_release(version, release["released"], release["changelog"])
     publish_dist = BASE / ".publish-dist"
     publish_work = BASE / ".publish-build"
     shutil.rmtree(publish_dist, ignore_errors=True)
@@ -1268,14 +1277,12 @@ def build_launcher_binary(version):
 
 def publish_launcher(*, upload: bool, changelog: str = "", build: bool = False, auto_version: bool = False):
     """发布 launcher 主程序更新"""
-    version = CONFIG.get("launcher", {}).get("version")
-    if not version:
-        print("❌ config.json 的 launcher.version 未配置，无法发布 launcher 更新")
-        return False
-    released = CONFIG.get("launcher", {}).get("released", "")
-    # 不带 --changelog 时沿用 config.json 里已有的更新说明，
+    release = load_release()
+    version = release["version"]
+    released = release["released"]
+    # 不带 --changelog 时沿用构建元数据里已有的更新说明，
     # 避免 zip / index.json 的 changelog 被空串覆盖（远端显示"暂无更新说明"）
-    changelog = changelog or (CONFIG.get("launcher", {}).get("changelog") or "")
+    changelog = changelog or release["changelog"]
     if auto_version:
         try:
             version, released = auto_bump_launcher_version(changelog)
@@ -1284,20 +1291,14 @@ def publish_launcher(*, upload: bool, changelog: str = "", build: bool = False, 
             return False
         print(f"🔢 自动版本: v{version} · released={released}")
     elif changelog:
-        # 手动版本发布也同步本地 changelog，避免 config.json 与 Repo 说明分离。
-        launcher = dict(CONFIG.get("launcher") or {})
-        launcher["changelog"] = changelog
-        cfg = dict(CONFIG)
-        cfg["launcher"] = launcher
-        CONFIG_JSON.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-        CONFIG.clear()
-        CONFIG.update(cfg)
-        
+        # 手动版本发布也同步构建元数据，避免 _version.py 与 Repo 说明分离。
+        save_release(version, released, changelog)
+
     print(f"🚀 Launcher 更新: v{version}")
     if changelog:
         print(f"   更新说明: {changelog}")
 
-    zip_path = build_launcher_zip(version, changelog)
+    zip_path = build_launcher_zip(version)
     binary_path = None
     if build:
         try:
@@ -1483,8 +1484,8 @@ def main():
         priv = _private_group_names(load_priv())
         if priv:
             print(f"\n🔒 私有分组（条目只进加密清单，不进公开索引）: {', '.join(priv)}")
-        v = CONFIG.get("launcher", {}).get("version", "未配置")
-        print(f"\n🖥️  Launcher 本地版本: {v}")
+        v = load_release()["version"]
+        print(f"\n🖥️  Launcher 本地版本: {v}（构建元数据 launcher/_version.py）")
         print("\n常用命令:")
         print("  python publish.py --list")
         print("  python publish.py apps/user/hello")

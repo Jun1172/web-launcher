@@ -374,7 +374,7 @@ makeDemo('#demo3', {
     {label:'校验', pos:[513,70], pipe:[1],
      caption:'比对 <code>sha256</code>，不匹配直接丢弃，杜绝损坏或被替换的包。'},
     {label:'替换', pos:[727,70], pipe:[2],
-     caption:'交给 updater 脚本：停服务 → 覆盖文件 → 清理旧 config.json 与 updater.bat → 重启。'},
+     caption:'交给 updater 脚本：停服务 → 覆盖程序文件 → 保留本机 config.json → 清理 updater.bat → 重启。'},
     {label:'就绪', pos:[727,146], pipe:[3],
      caption:'新版本启动完成，更新链路闭环；发布端用 <code>publish.py --launcher --changelog "说明"</code> 一条命令即可发版。'},
   ]

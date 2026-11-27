@@ -1,10 +1,10 @@
 """config - 配置加载、路径常量、版本比较工具
 
 职责单一：
-- 读取 config.json 为模块级 CONFIG（全局单例）
-- 暴露所有派生常量（LAUNCHER_* / REPO_* / PORTS_* / SSL_CTX / 路径 BASE/APPS_DIR/...）
+- 读取 config.json 为模块级 CONFIG（全局单例）；config.json 只存本机配置
+- 暴露所有派生常量（LAUNCHER_* / REPO_* / SSL_CTX / 路径 BASE/APPS_DIR/...）
+- 版本号/发布时间/更新说明来自构建时生成的 launcher/_version.py，不读配置文件
 - 提供版本号比较 vt() 与通用 load_config()、reload_config()
-- launcher 自更新覆盖 config.json 后，调用 reload_config() 刷新全局变量
 
 不依赖 launcher 其它模块，避免循环导入。
 """
@@ -14,7 +14,6 @@ import ssl
 import re
 import logging
 import threading
-from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 # 打包态下，BASE 用于日志、布局和更新等可写文件；资源则位于
@@ -31,14 +30,49 @@ CONFIG_JSON = BASE / "config.json"
 APPS_DIR = BASE / "apps"
 SYSTEM_APPS_DIR = RESOURCE_BASE / "apps" / "system"
 
+
+def atomic_write_bytes(path, data: bytes):
+    """原子写文件：写临时文件后同盘 replace，避免半截文件。
+
+    全 launcher 统一的文件落盘方式（config.json / 自更新覆盖等）。
+    """
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp.new")
+    tmp.write_bytes(data)
+    tmp.replace(path)  # 同盘原子替换
+
+
+# 这些字段属于构建产物（exe）自身，不属于用户配置。旧版 config.json 里
+# 可能残留，读取时顺手清理，避免继续误导用户或随本机配置传播。
+_EXE_METADATA_KEYS = ("version", "released", "changelog")
+
+
+def _strip_exe_metadata(cfg):
+    """原地移除 launcher 节中属于构建产物的字段；返回是否改动。"""
+    launcher = cfg.get("launcher")
+    if not isinstance(launcher, dict):
+        return False
+    cleaned = {k: v for k, v in launcher.items() if k not in _EXE_METADATA_KEYS}
+    if cleaned == launcher:
+        return False
+    cfg["launcher"] = cleaned
+    return True
+
+
+def _load_builtin_version():
+    """读取随代码/exe 烘焙的发布信息（由 publish.py 生成）。"""
+    try:
+        from ._version import VERSION, RELEASED, CHANGELOG
+    except (ImportError, AttributeError):
+        return "0.0.0", "", ""
+    return VERSION or "0.0.0", RELEASED or "", CHANGELOG or ""
+
+
 DEFAULT_CONFIG = {
     "launcher": {
         "host": "127.0.0.1",
         "port": 8000,
         "title": "WebLauncher",
-        "version": "1.0.0",
-        "released": "",
-        "changelog": "",
     },
     "repo": {
         "url": "https://1.15.30.237",
@@ -48,33 +82,9 @@ DEFAULT_CONFIG = {
 }
 
 
-# ── 日志系统（按大小轮转，不按时间轮转）──
-# launcher.log：结构化日志，5MB 轮转，保留 3 个备份
+# ── 日志系统（统一写 launcher.log，按大小轮转）──
+# launcher.log：结构化日志 + 打包态第三方 print 共用一个流，5MB 轮转，保留 3 个备份
 # 开发模式同时输出到控制台；打包模式只写文件
-def _init_logging():
-    log_file = BASE / "launcher.log"
-    handler = RotatingFileHandler(
-        log_file, maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8"
-    )
-    handler.setFormatter(logging.Formatter(
-        "%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
-    ))
-    logger = logging.getLogger("launcher")
-    logger.setLevel(logging.DEBUG)
-    logger.addHandler(handler)
-    logger.propagate = False  # 避免重复输出到 root logger
-    if not getattr(sys, "frozen", False):
-        # 开发模式：同时输出到控制台
-        console = logging.StreamHandler()
-        console.setFormatter(logging.Formatter(
-            "%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S"
-        ))
-        console.setLevel(logging.INFO)
-        logger.addHandler(console)
-    return logger
-
-
-_logger = _init_logging()
 
 
 def rotate_log_file(path, max_bytes, backups, force=False):
@@ -100,14 +110,14 @@ def rotate_log_file(path, max_bytes, backups, force=False):
 
 
 class RotatingTextStream:
-    """给 sys.stdout / sys.stderr 用的按大小轮转文本流。
+    """统一日志流：logging 和 sys.stdout/stderr 共用同一个文件与锁。
 
-    打包态第三方库（pywebview 等）会直接 print，这些输出不能走
-    logging 的 RotatingFileHandler，否则两套句柄写同一个文件会互相
-    干扰轮转。这里提供一个轻量文件流：写满即切换，最多保留 backups 份。
+    打包态第三方库（pywebview 等）会直接 print。以前 print 走独立的
+    launcher-stdout.log，用户排查问题要在两个文件间切换；现在所有输出
+    都进 launcher.log，由同一个对象串行写入并负责轮转。
     """
 
-    def __init__(self, path, max_bytes=2 * 1024 * 1024, backups=2,
+    def __init__(self, path, max_bytes=5 * 1024 * 1024, backups=3,
                  encoding="utf-8"):
         self._path = Path(path)
         self._max_bytes = max_bytes
@@ -164,6 +174,47 @@ class RotatingTextStream:
     @property
     def encoding(self):
         return self._encoding
+
+
+# 所有日志的唯一落盘流；__main__ 会把 sys.stdout/stderr 也指到它
+_LOG_STREAM = RotatingTextStream(
+    BASE / "launcher.log", max_bytes=5 * 1024 * 1024, backups=3
+)
+
+
+def get_log_stream():
+    """返回共享日志流，供 stdout/stderr 重定向复用。"""
+    return _LOG_STREAM
+
+
+class _SharedLogHandler(logging.StreamHandler):
+    """logging Handler：只在退出前 flush，不关闭共享日志流。"""
+
+    def close(self):
+        self.flush()  # _LOG_STREAM 生命周期与进程一致，不交由 logging 关闭
+
+
+def _init_logging():
+    handler = _SharedLogHandler(_LOG_STREAM)
+    handler.setFormatter(logging.Formatter(
+        "%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
+    ))
+    logger = logging.getLogger("launcher")
+    logger.setLevel(logging.DEBUG)
+    logger.addHandler(handler)
+    logger.propagate = False  # 避免重复输出到 root logger
+    if not getattr(sys, "frozen", False):
+        # 开发模式：同时输出到控制台
+        console = logging.StreamHandler()
+        console.setFormatter(logging.Formatter(
+            "%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S"
+        ))
+        console.setLevel(logging.INFO)
+        logger.addHandler(console)
+    return logger
+
+
+_logger = _init_logging()
 
 
 def safe_print(msg):
@@ -237,40 +288,26 @@ def _strip_json_comments(text):
     return ''.join(out)
 
 
-def _bootstrap_config_from_bundle():
-    """打包态首次运行：把随包携带的 config.json 释放到 exe 同目录。
-
-    场景：用户把 launcher.exe 单独拷到别的目录运行，该目录没有 config.json。
-    若不做这一步，程序会生成一份“出厂默认”配置，导致开发机上精心调整的
-    ui / repo / publish 等配置全部丢失（表现为“exe 不读我的配置”）。
-    """
-    if not getattr(sys, "frozen", False):
-        return
-    # 关键：同目录已有配置时必须直接返回。load_config() 会被 /api/ui/config
-    # 等接口高频调用，若不判断存在性，每次请求都会用包内配置覆盖用户的修改。
-    if CONFIG_JSON.exists():
-        return
-    src = RESOURCE_BASE / "config.json"
-    if not src.exists():
-        return
-    try:
-        CONFIG_JSON.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
-        safe_print(f"已从程序包释放默认配置: {CONFIG_JSON}")
-    except OSError as e:
-        log_warn(f"释放配置失败: {e}")
-
-
 def load_config():
     """从 CONFIG_JSON 读取配置；不存在时创建默认配置。
+
+    config.json 只属于本机，不随发布包分发：打包态首次运行时直接按内置
+    默认值生成，不再从程序包释放发布机的配置（避免口令/发布服务器等泄露）。
 
     容错：自动剥离 // 行注释和 /* 块注释 */，避免用户加备注导致解析失败。
     解析失败时回退到 DEFAULT_CONFIG（而不是空字典），避免整份配置被清空。
     """
-    _bootstrap_config_from_bundle()
     if CONFIG_JSON.exists():
         try:
             raw = CONFIG_JSON.read_text(encoding="utf-8")
-            return json.loads(_strip_json_comments(raw))
+            cfg = json.loads(_strip_json_comments(raw))
+            if _strip_exe_metadata(cfg):
+                atomic_write_bytes(
+                    CONFIG_JSON,
+                    json.dumps(cfg, ensure_ascii=False, indent=2).encode("utf-8"),
+                )
+                log_warn("已从 config.json 清理构建产物字段（version/released/changelog）")
+            return cfg
         except (json.JSONDecodeError, OSError) as e:
             log_warn(f"config.json 解析失败，回退到默认配置: {e}")
             log_warn(f"出问题的文件: {CONFIG_JSON}")
@@ -278,8 +315,9 @@ def load_config():
     config = json.loads(json.dumps(DEFAULT_CONFIG))
     try:
         CONFIG_JSON.parent.mkdir(parents=True, exist_ok=True)
-        CONFIG_JSON.write_text(
-            json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8"
+        atomic_write_bytes(
+            CONFIG_JSON,
+            json.dumps(config, ensure_ascii=False, indent=2).encode("utf-8"),
         )
         log_warn(f"未找到 config.json，已在以下位置生成默认配置: {CONFIG_JSON}")
     except OSError:
@@ -307,7 +345,8 @@ SSL_CTX = None
 def reload_config():
     """重新从磁盘读取 config.json，刷新所有模块级全局变量。
 
-    用于 launcher 自更新覆盖 config.json 后，使后续 API 读取到新版本号。
+    版本号/发布时间/更新说明来自构建产物 launcher/_version.py，
+    源码态和打包态一致；OTA 更新后由新代码/新 exe 自带新版本信息。
     """
     global CONFIG, LAUNCHER_CFG, REPO_CFG
     global LAUNCHER_HOST, LAUNCHER_PORT, LAUNCHER_TITLE, LAUNCHER_VERSION
@@ -318,33 +357,14 @@ def reload_config():
     # 打印实际生效的配置文件路径：排查"改了配置没生效"时第一眼看这里
     safe_print(f"使用配置文件: {CONFIG_JSON}"
                + ("" if CONFIG_JSON.exists() else "（文件不存在，使用内置默认配置）"))
-    safe_print(f"配置版本: {CONFIG.get('launcher', {}).get('version', '0.0.1')}")
     LAUNCHER_CFG = CONFIG.get("launcher", {})
     REPO_CFG = CONFIG.get("repo", {})
 
     LAUNCHER_HOST = LAUNCHER_CFG.get("host", "127.0.0.1")
     LAUNCHER_PORT = int(LAUNCHER_CFG.get("port", 8000))
     LAUNCHER_TITLE = LAUNCHER_CFG.get("title", "WebLauncher")
-    LAUNCHER_VERSION = LAUNCHER_CFG.get("version", "0.0.1")
-    LAUNCHER_CHANGELOG = LAUNCHER_CFG.get("changelog", "")
-    LAUNCHER_RELEASED = LAUNCHER_CFG.get("released", "")
-
-    # 编译态（PyInstaller onefile）：版本号只认构建时烘焙进 exe 的 _version.py
-    # （publish.py 构建前自动生成）。不再回退读 config.json —— 避免老 exe 带着
-    # 旧 config 显示错误版本号、误导用户。开发态（源码运行）仍用 config.json，
-    # 由 zip 更新合并远端 launcher 节来刷新。
-    if getattr(sys, "frozen", False):
-        try:
-            from ._version import VERSION as _bv, RELEASED as _br, CHANGELOG as _bc
-        except ImportError:
-            # 手动直接跑 spec 没经过 publish.py 时才会缺失；显示 0.0.0 并提示可升级
-            LAUNCHER_VERSION = "0.0.0"
-            LAUNCHER_CHANGELOG = ""
-            LAUNCHER_RELEASED = ""
-        else:
-            LAUNCHER_VERSION = _bv or "0.0.0"
-            LAUNCHER_RELEASED = _br or ""
-            LAUNCHER_CHANGELOG = _bc or ""
+    LAUNCHER_VERSION, LAUNCHER_RELEASED, LAUNCHER_CHANGELOG = _load_builtin_version()
+    safe_print(f"Launcher 版本: {LAUNCHER_VERSION}（构建元数据）")
 
     REPO_URL = REPO_CFG.get("url", "")
     REPO_AUTH = REPO_CFG.get("auth")
@@ -358,17 +378,6 @@ def reload_config():
 
 # 首次加载
 reload_config()
-
-
-def atomic_write_bytes(path, data: bytes):
-    """原子写文件：写临时文件后同盘 replace，避免半截文件。
-
-    全 launcher 统一的文件落盘方式（config.json / 自更新覆盖等）。
-    """
-    path = Path(path)
-    tmp = path.with_name(path.name + ".tmp.new")
-    tmp.write_bytes(data)
-    tmp.replace(path)  # 同盘原子替换
 
 
 def save_repo_config(url, auth_user, auth_pass, verify_ssl):
@@ -401,7 +410,7 @@ def save_repo_config(url, auth_user, auth_pass, verify_ssl):
 
 # ── 商店分组口令（私有分组解锁） ──────────────────────────────
 # 口令只存本机 config.json 的 store_codes 列表；不进仓库、不随包分发
-# （launcher OTA zip 打包 config.json 时会剥掉该字段）。
+# （发布包根本不含 config.json，OTA 也不会合并它）。
 
 def load_store_codes():
     """读取本机已保存的分组口令列表（保持用户添加顺序）。"""

@@ -491,11 +491,30 @@ def repair_all_app_deps():
     threading.Thread(target=_worker, daemon=True).start()
 
 
+def _sweep_stale_downloads():
+    """清扫上次下载中断留下的残片（*.tmp / *.tmp.download）。
+
+    下载正常完成时会 rename 成目标名并删除 tmp；进程中途被杀就剩
+    半截残片。启动时统一清扫，保持程序目录干净（不随版本变化）。
+    """
+    removed = []
+    for pat in ("runtime.zip.tmp*", "wheels-*.zip.tmp*"):
+        for p in BASE.glob(pat):
+            try:
+                p.unlink()
+                removed.append(p.name)
+            except OSError:
+                continue
+    if removed:
+        log_warn(f"清扫上次中断的下载残片: {', '.join(removed)}")
+
+
 def ensure_runtime():
     """确保 runtime 可用，并后台同步下载平台 wheels。
 
     返回 (runtime_exists: bool, path: str or None)。
     """
+    _sweep_stale_downloads()
     exists, path = check_runtime()
     # 即使 runtime 已存在，也要触发 wheels 检查/下载。
     if exists:

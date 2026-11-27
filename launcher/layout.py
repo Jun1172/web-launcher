@@ -5,8 +5,8 @@
 - apply_layout(apps)：把布局覆盖到 app.json 扫描结果上
 
 为什么并入 config.json：用户机器上少一个散文件，所有个性化数据
-（仓库地址、口令、布局）集中一处。开发态 zip 更新只合并远端
-"launcher" 节，本地 "layout" 节不会被更新洗掉。
+（仓库地址、口令、布局）集中一处。config.json 只属于本机，不随
+发布包上传/下发；OTA 更新不会覆盖它。
 
 加载顺序：
   app_registry 扫描 app.json → apply_layout 覆盖 dock / 过滤 hidden
@@ -16,14 +16,15 @@ app.json 的 dock 字段降级为"出厂默认值"，仅当布局未覆盖时使
 """
 import json
 
-from .config import BASE, CONFIG_JSON, atomic_write_bytes
+from .config import BASE, CONFIG_JSON, atomic_write_bytes, load_config
 
 _LEGACY_JSON = BASE / "layout.json"
 
 
 def _read_config():
+    # 走 config.load_config()：顺带清理旧版残留的构建产物字段
     try:
-        return json.loads(CONFIG_JSON.read_text(encoding="utf-8"))
+        return load_config()
     except (json.JSONDecodeError, OSError, ValueError):
         return {}
 

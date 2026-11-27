@@ -23,10 +23,11 @@ from http.server import ThreadingHTTPServer
 
 from .config import (
     LAUNCHER_HOST, LAUNCHER_PORT, LAUNCHER_TITLE, LAUNCHER_VERSION,
-    RotatingTextStream, log_debug, log_error, log_warn, safe_print,
+    get_log_stream, log_debug, log_error, log_warn, safe_print,
 )
 from .process_manager import terminate_all
 from .http_handler import Handler
+from .updater import cleanup_update_artifacts
 from . import window_win32
 from . import runtime_bootstrap
 
@@ -34,17 +35,14 @@ from . import runtime_bootstrap
 def _redirect_stdout_if_needed():
     """PyInstaller -w 模式下 stdout 可能是 None 或 GBK，emoji 会崩。
 
-    打包模式下重定向到 exe 同级的 launcher-stdout.log（UTF-8，2MB×2 轮转），
-    只捕获第三方库（pywebview 等）的 print 输出。
-    launcher 自身日志仍由 config.safe_print 写 launcher.log（5MB×3 轮转），
-    两者不再共用同一文件，避免 Windows 下句柄互相占用导致轮转失败。
-    开发模式不重定向。
+    打包模式把 stdout/stderr 指到 config.get_log_stream()，与 launcher.log
+    共用同一个带锁轮转流；第三方库 print 和 launcher 自身日志只留一个文件，
+    避免用户排查问题时还要看 launcher-stdout.log。开发模式不重定向。
     """
     if getattr(sys, "frozen", False):
-        log_path = Path(sys.executable).parent / "launcher-stdout.log"
-        sys.stdout = RotatingTextStream(log_path, max_bytes=2 * 1024 * 1024,
-                                        backups=2)
-        sys.stderr = sys.stdout
+        stream = get_log_stream()
+        sys.stdout = stream
+        sys.stderr = stream
 
 
 def _wait_port_ready(host, port, timeout=8):
@@ -169,6 +167,10 @@ def _acquire_single_instance():
 
 def main():
     _redirect_stdout_if_needed()
+
+    # 0. 清理上次 OTA 遗留的 launcher.new / updater 脚本 / .old 备份 /
+    #    旧版 launcher-stdout.log，保证程序目录不长期多出临时文件。
+    cleanup_update_artifacts()
 
     # 0. 单实例锁：已有实例在运行则直接退出，给出明确提示
     _acquired, _mutex_handle = _acquire_single_instance()

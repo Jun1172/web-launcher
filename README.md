@@ -19,11 +19,15 @@ python launcher.py
 
 桌面地址 <http://127.0.0.1:8000/>。默认**只监听本机**；如需局域网访问，把 `config.json` 的 `launcher.host` 改为 `0.0.0.0` 并自行评估风险（当前 API 无用户认证，建议套反向代理鉴权）。
 
+`config.json` 是**本机配置**：首次运行自动生成，只放在程序所在目录，不随源码包/exe 发布，OTA 更新也不会上传或覆盖它。里面可以放仓库地址、认证、私有分组口令 `store_codes`、UI 设置和用户布局——这些都属于当前电脑，不会同步到别的机器。
+
 打包桌面程序：
 
 ```powershell
 python tools/package.py    # PyInstaller 构建 launcher.exe
 ```
+
+打包产物**不含** `config.json`；exe 首次运行时会在自身目录自动生成一份干净的默认配置。版本号、发布时间和更新说明来自构建元数据 `launcher/_version.py`（由 `publish.py` 生成并烘焙进 exe），不写在 `config.json` 里。
 
 ## 常用命令速查
 
@@ -35,7 +39,7 @@ python tools/package.py    # PyInstaller 构建 launcher.exe
 | 发布指定分组 | `python publish.py --group etws` |
 | 发布 Launcher（构建+上传） | `python publish.py --launcher` |
 | 发布 Launcher（只构建） | `python publish.py --launcher --dry-run` |
-| 发布 Launcher（版本+1 并写更新说明） | `python publish.py --launcher --changelog "说明"` |
+| 发布 Launcher（版本+1 并写更新说明） | `python publish.py --launcher --changelog "说明"`（写入 `launcher/_version.py`，不动 `config.json`） |
 | 清理远端失效索引条目 | `python publish.py --sync` |
 | 分组转私有（生成口令） | `python publish.py --gen-code etws x08` |
 | 轮换分组口令（旧口令失效） | `python publish.py --gen-code etws` |
@@ -57,6 +61,9 @@ python tools/package.py    # PyInstaller 构建 launcher.exe
 | [05-发布与仓库](apps/system/md-viewer/docs/05-发布与仓库.md) | publish.py 全流程、standalone、源码保护 |
 | [06-HTTP-API](apps/system/md-viewer/docs/06-HTTP-API.md) | 全部 API 端点 |
 | [07-核心流程动画演示](apps/system/md-viewer/docs/07-核心流程动画演示.html) | 发布 / 启动 / OTA 三大流程动画 |
+| [07-自更新与部署](apps/system/md-viewer/docs/07-自更新与部署.md) | 双模式 OTA、安全与嵌入式部署 |
+| [08-界面与交互](apps/system/md-viewer/docs/08-界面与交互.md) | 桌面、Dock、布局与主题 |
+| [09-嵌入式资源优化](apps/system/md-viewer/docs/09-嵌入式资源优化.md) | 低配设备优化与配置加载位置 |
 
 其他：[应用接入指南](apps/README.md) · [Repo 服务器部署](doc/REPO服务器端-部署.md) · [WebView 安装](doc/WebView安装.md)
 
@@ -69,7 +76,8 @@ web-launcher/
 ├── apps/user/               # 用户示例应用
 ├── publish.py               # 应用与 Launcher 发布工具
 ├── tools/                   # 构建、runtime、wheels、图标等工具箱脚本
-├── config.json              # 本地运行和 Repo 配置
+├── config.json              # 本机配置（自动生成，不入库、不随包分发）
+├── launcher/_version.py     # 构建元数据（由 publish.py 生成，不入库）
 └── launcher.spec            # PyInstaller 构建配置
 ```
 
@@ -79,7 +87,7 @@ web-launcher/
 
 - 桌面窗口模式需要 pywebview + WebView2；缺失时自动回退纯 HTTP 模式。
 - 桌面支持 **4 种布局**（九宫格 / 列表 / 侧边栏 / 磁贴）× **6 种主题**，在设置里切换；新增主题只需在 `launcher/templates/themes/` 加文件并在 `launcher/frontend.py` 注册。
-- `runtime/`、`wheels/`、`dist/`、构建缓存和日志不属于源码提交内容。
+- `runtime/`、`wheels/`、`dist/`、构建缓存和日志不属于源码提交内容；`config.json` 与 `launcher/_version.py` 由本机/构建流程生成，也不入库。
 
 ## License
 

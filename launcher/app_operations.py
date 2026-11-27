@@ -382,7 +382,10 @@ def _update_frozen_repo(meta, progress_cb=None):
 
 
 def _update_dev(meta, progress_cb=None):
-    """开发态：下载 zip → 校验 → 覆盖源码 → 合并 config → reload。"""
+    """开发态：下载 zip → 校验 → 覆盖源码 → reload。
+
+    config.json 是本机配置，不随 zip 上传，OTA 也不会合并/覆盖它。
+    """
     pkg = meta.get("pkg")
     if not pkg:
         return False, "远端无 launcher zip 包", False
@@ -440,20 +443,8 @@ def _update_dev(meta, progress_cb=None):
         except Exception as e:
             return False, f"覆盖 launcher/ 包目录失败: {e}", False
 
-    # 合并 config.json（保留本地 repo/publish，用远端 launcher 节）
-    cfg_path = BASE / "config.json"
-    remote_cfg_p = unzipped / "config.json"
-    if remote_cfg_p.exists() and cfg_path.exists():
-        try:
-            local_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-            remote_cfg = json.loads(remote_cfg_p.read_text(encoding="utf-8"))
-            merged = dict(local_cfg)
-            merged["launcher"] = remote_cfg.get("launcher", local_cfg.get("launcher", {}))
-            atomic_write_bytes(
-                cfg_path, json.dumps(merged, ensure_ascii=False, indent=2).encode("utf-8")
-            )
-        except Exception as e:
-            return False, f"合并 config.json 失败: {e}", False
+    # 不合并 config.json：它只存本机配置（含口令/布局/发布服务器），
+    # 发布包不再携带，OTA 也不得用远端内容覆盖用户本机设置。
 
     # 覆盖 apps/*（递归任意子目录）
     apps_in_zip = unzipped / "apps"

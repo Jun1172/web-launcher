@@ -118,7 +118,7 @@ class Handler(BaseHTTPRequestHandler):
                     f"<body style='font-family:system-ui;padding:40px;color:#b91c1c'>"
                     f"<h2>首页渲染失败</h2><p>{e}</p>"
                     f"<p style='color:#666'>常见原因: 杀毒软件拦截了程序文件。"
-                    f"请将本目录加入杀软白名单后重试, 详情见 launcher-stdout.log</p>"
+                    f"请将本目录加入杀软白名单后重试, 详情见 launcher.log</p>"
                     f"</body></html>", status=500)
             return
 

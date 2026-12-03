@@ -239,21 +239,10 @@ def _remote_mkdir(remote_dir):
     如果目录实际不存在，后面的 scp 会给出明确失败信息。
     """
     try:
-        r = subprocess.run(
-            ["ssh", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=5",
-             "-o", "ServerAliveCountMax=2", SERVER, f"mkdir -p {remote_dir}"],
-            check=False, capture_output=True, text=True, timeout=30,
-            encoding="utf-8", errors="replace",
-        )
-        if r.returncode != 0:
-            print(f"  ⚠ ssh mkdir 返回 {r.returncode}: {(r.stderr or r.stdout or '').strip()[-300:]}")
-            return False
+        _ssh_cmd(f"mkdir -p {remote_dir}")
         return True
-    except subprocess.TimeoutExpired:
-        print(f"  ⚠ ssh mkdir 超时，继续尝试上传: {remote_dir}")
-        return False
-    except OSError as e:
-        print(f"  ⚠ ssh mkdir 无法执行，继续尝试上传: {e}")
+    except Exception as e:
+        print(f"  ⚠ ssh mkdir 失败({type(e).__name__})，继续尝试上传: {remote_dir}")
         return False
 
 
@@ -305,11 +294,8 @@ def upload_app_wheels(meta):
     print(f"   ✓ {len(whls)} 个 wheel: {', '.join(w.name for w in whls)}")
     try:
         _remote_mkdir(f"{REMOTE}/wheels/{plat}")
-        subprocess.run(
-            ["scp", *[str(w) for w in whls], f"{SERVER}:{REMOTE}/wheels/{plat}/"],
-            check=True, capture_output=True, text=True, timeout=300,
-            encoding="utf-8", errors="replace",
-        )
+        for w in whls:
+            _scp_file(w, f"{SERVER}:{REMOTE}/wheels/{plat}/", timeout=300)
         print(f"   ✓ wheels 已上传 → {REMOTE}/wheels/{plat}/")
     except Exception as e:
         print(f"   ⚠ wheels 上传失败(应用包仍会发布, 安装端将回退在线源): {e}")
@@ -457,14 +443,10 @@ def ensure_index():
     """下载远端 index.json，如果不存在就初始化一个空的，返回 index dict 和本地临时文件"""
     index_tmp = BASE / "_index.json"
     try:
-        subprocess.run(
-            ["scp", f"{SERVER}:{REMOTE}/index.json", str(index_tmp)],
-            check=True, capture_output=True, text=True, timeout=30,
-            encoding="utf-8", errors="replace",
-        )
+        _scp_file(f"{SERVER}:{REMOTE}/index.json", str(index_tmp), timeout=60)
         index = json.loads(index_tmp.read_text(encoding="utf-8"))
-    except subprocess.CalledProcessError:
-        print(f"  远端 index.json 不存在，将初始化一个空的")
+    except Exception as e:
+        print(f"  远端 index.json 不存在，将初始化一个空的 ({type(e).__name__})")
         index = {"repo": "my-launcher-repo", "updated": "", "apps": []}
     return index, index_tmp
 
@@ -693,13 +675,9 @@ def publish_one(app_dir, *, upload=True, index_override=None):
         upload_app_wheels(pkg_meta)
         print(f"🚀 上传 {zip_name} → {SERVER}:{REMOTE}/{PACKAGES_DIR}/")
         try:
-            subprocess.run(
-                ["scp", str(zip_path), f"{SERVER}:{REMOTE}/{PACKAGES_DIR}/"],
-                check=True, capture_output=True, text=True, timeout=120,
-                encoding="utf-8", errors="replace",
-            )
-        except subprocess.CalledProcessError as e:
-            print(f"❌ 上传失败: {e.stderr or e.stdout or e}")
+            _scp_file(str(zip_path), f"{SERVER}:{REMOTE}/{PACKAGES_DIR}/", timeout=300)
+        except Exception as e:
+            print(f"❌ 上传失败: {e}")
             zip_path.unlink(missing_ok=True)
             return False, None, None
         print(f"   ✓ 上传完成")
@@ -739,11 +717,7 @@ def write_and_upload_index(index, index_tmp=None):
         print(f"⚠ 私有分流失败（公开索引保持原样）: {e}")
     index_tmp.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"📋 上传更新后的 index.json → {SERVER}:{REMOTE}/index.json")
-    subprocess.run(
-        ["scp", str(index_tmp), f"{SERVER}:{REMOTE}/index.json"],
-        check=True, capture_output=True, text=True, timeout=30,
-        encoding="utf-8", errors="replace",
-    )
+    _scp_file(str(index_tmp), f"{SERVER}:{REMOTE}/index.json", timeout=60)
     print(f"   ✓ index.json 更新完成（{len(index.get('apps', []))} 个应用）")
 
 
@@ -793,24 +767,99 @@ def _decrypt_manifest(password, blob):
     return json.loads(decrypt(password, blob).decode("utf-8"))
 
 
+# ============================== 传输层（ssh/scp，paramiko 后备） ==============================
+# 本机 OpenSSH 过旧时可能无法协商新版服务器的 KEX 算法（如 sntrup*），
+# 此时自动回退 paramiko（pip install paramiko）。
+# config.json → repo.transport: auto(默认)|system(禁用后备)|paramiko(强制)
+_TRANSPORT = str(REPO_CFG.get("transport", "auto")).lower()
+
+
+def _server_user_host():
+    user, _, host = SERVER.partition("@")
+    return (user or None), host
+
+
+def _paramiko_connect():
+    import paramiko
+    user, host = _server_user_host()
+    c = paramiko.SSHClient()
+    c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    c.connect(host, username=user, timeout=15, look_for_keys=True, allow_agent=True)
+    return c
+
+
+def _ssh_cmd(cmd, *, timeout=30):
+    """执行远程命令：系统 ssh 优先，失败自动回退 paramiko。返回 stdout。"""
+    if _TRANSPORT != "paramiko":
+        try:
+            r = subprocess.run(
+                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", SERVER, cmd],
+                check=True, capture_output=True, text=True, timeout=timeout,
+                encoding="utf-8", errors="replace",
+            )
+            return r.stdout
+        except (subprocess.CalledProcessError, FileNotFoundError, OSError) as e:
+            if _TRANSPORT == "system":
+                raise
+            print(f"  ℹ 系统 ssh 不可用({type(e).__name__})，回退 paramiko")
+    c = _paramiko_connect()
+    try:
+        _, so, se = c.exec_command(cmd, timeout=timeout)
+        rc = so.channel.recv_exit_status()
+        if rc != 0:
+            raise RuntimeError(f"ssh 命令失败 rc={rc}: {se.read().decode(errors='replace')[-300:]}")
+        return so.read().decode(errors="replace")
+    finally:
+        c.close()
+
+
+def _scp_file(src, dst, *, timeout=120):
+    """单文件 scp（上传/下载由哪一侧带 SERVER: 前缀决定）；系统 scp 优先，paramiko 后备。"""
+    src_remote = str(src).startswith(f"{SERVER}:")
+    dst_remote = str(dst).startswith(f"{SERVER}:")
+    if _TRANSPORT != "paramiko":
+        try:
+            subprocess.run(
+                ["scp", str(src), str(dst)],
+                check=True, capture_output=True, text=True, timeout=timeout,
+                encoding="utf-8", errors="replace",
+            )
+            return
+        except (subprocess.CalledProcessError, FileNotFoundError, OSError) as e:
+            if _TRANSPORT == "system":
+                raise
+            print(f"  ℹ 系统 scp 不可用({type(e).__name__})，回退 paramiko")
+    if src_remote and dst_remote or (not src_remote and not dst_remote):
+        raise ValueError("scp 源和目标必须一端是远端")
+    from pathlib import PurePosixPath
+    c = _paramiko_connect()
+    try:
+        sftp = c.open_sftp()
+        try:
+            if dst_remote:
+                remote = dst[len(SERVER) + 1:]
+                if remote.endswith("/"):
+                    remote = str(PurePosixPath(remote, PurePosixPath(str(src)).name))
+                sftp.put(str(src), remote)
+            else:
+                remote = src[len(SERVER) + 1:]
+                sftp.get(remote, str(dst))
+        finally:
+            sftp.close()
+    finally:
+        c.close()
+
+
 def _scp(src, dst, *, timeout=30):
-    subprocess.run(
-        ["scp", str(src), str(dst)],
-        check=True, capture_output=True, text=True, timeout=timeout,
-        encoding="utf-8", errors="replace",
-    )
+    _scp_file(src, dst, timeout=timeout)
 
 
 def _upload_priv_blob(remote_name, blob):
     tmp = BASE / ("_priv_" + remote_name.replace("/", "_"))
     try:
         tmp.write_bytes(blob)
-        subprocess.run(
-            ["ssh", SERVER, f"mkdir -p {REMOTE}/{PRIVATE_DIR}"],
-            check=False, capture_output=True, text=True, timeout=30,
-            encoding="utf-8", errors="replace",
-        )
-        _scp(tmp, f"{SERVER}:{REMOTE}/{remote_name}")
+        _ssh_cmd(f"mkdir -p {REMOTE}/{PRIVATE_DIR}")
+        _scp_file(tmp, f"{SERVER}:{REMOTE}/{remote_name}")
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -967,11 +1016,10 @@ def cmd_public(groups, *, yes=False):
         for a in apps:
             by_id[a["id"]] = a
         index["updated"] = _now()
-        subprocess.run(
-            ["ssh", SERVER, f"rm -f {REMOTE}/{PRIVATE_DIR}/{group}.json.enc"],
-            check=False, capture_output=True, text=True, timeout=30,
-            encoding="utf-8", errors="replace",
-        )
+        try:
+            _ssh_cmd(f"rm -f {REMOTE}/{PRIVATE_DIR}/{group}.json.enc")
+        except Exception as e:
+            print(f"  ⚠ 删除服务器加密清单失败: {e}")
         d["groups"].pop(group, None)
         print(f"🌐 {group}: 已转公开（{len(apps)} 个应用合入公开索引，服务器加密清单已删除）")
     index["apps"] = list(by_id.values())
@@ -984,12 +1032,8 @@ def cmd_public(groups, *, yes=False):
 
 def _list_remote_packages():
     """ssh 列出远端 packages/ 目录下所有文件名（不含路径）。失败抛异常。"""
-    result = subprocess.run(
-        ["ssh", SERVER, f"ls -1 {REMOTE}/{PACKAGES_DIR}/"],
-        check=True, capture_output=True, text=True, timeout=30,
-        encoding="utf-8", errors="replace",
-    )
-    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    out = _ssh_cmd(f"ls -1 {REMOTE}/{PACKAGES_DIR}/", timeout=60)
+    return {line.strip() for line in out.splitlines() if line.strip()}
 
 
 def sync_remote(*, dry_run=False, yes=False):
@@ -1347,12 +1391,9 @@ def publish_launcher(*, upload: bool, changelog: str = "", build: bool = False, 
         _ensure_remote_dirs()
         print(f"🚀 上传 {zip_path.name} → {SERVER}:{REMOTE}/{PACKAGES_DIR}/")
         try:
-            subprocess.run(
-                ["scp", str(zip_path), f"{SERVER}:{REMOTE}/{PACKAGES_DIR}/"],
-                check=True, capture_output=True, text=True, timeout=180,
-            )
-        except subprocess.CalledProcessError as e:
-            print(f"❌ 上传失败: {e.stderr or e.stdout or e}")
+            _scp_file(str(zip_path), f"{SERVER}:{REMOTE}/{PACKAGES_DIR}/", timeout=600)
+        except Exception as e:
+            print(f"❌ 上传失败: {e}")
             zip_path.unlink(missing_ok=True)
             return False
         print(f"   ✓ 上传完成")
@@ -1360,16 +1401,12 @@ def publish_launcher(*, upload: bool, changelog: str = "", build: bool = False, 
         if binary_path:
             print(f"🚀 上传 {binary_path.name} → {SERVER}:{REMOTE}/{PACKAGES_DIR}/")
             try:
-                subprocess.run(
-                    ["scp", str(binary_path), f"{SERVER}:{REMOTE}/{PACKAGES_DIR}/"],
-                    check=True, capture_output=True, text=True, timeout=300,
-                    encoding="utf-8", errors="replace",
-                )
+                _scp_file(str(binary_path), f"{SERVER}:{REMOTE}/{PACKAGES_DIR}/", timeout=600)
                 print("   ✓ launcher.exe 上传完成")
                 if not _verify_upload(entry["binary"]):
                     print("  ⚠ launcher.exe HTTP 验证失败")
-            except subprocess.CalledProcessError as e:
-                print(f"❌ launcher.exe 上传失败: {e.stderr or e.stdout or e}")
+            except Exception as e:
+                print(f"❌ launcher.exe 上传失败: {e}")
                 zip_path.unlink(missing_ok=True)
                 binary_path.unlink(missing_ok=True)
                 return False
@@ -1378,13 +1415,9 @@ def publish_launcher(*, upload: bool, changelog: str = "", build: bool = False, 
         if runtime_zip_path:
             print(f"🚀 上传 {runtime_zip_path.name} → {SERVER}:{REMOTE}/")
             try:
-                subprocess.run(
-                    ["scp", str(runtime_zip_path), f"{SERVER}:{REMOTE}/"],
-                    check=True, capture_output=True, text=True, timeout=180,
-                    encoding="utf-8", errors="replace",
-                )
-            except subprocess.CalledProcessError as e:
-                print(f"❌ runtime.zip 上传失败: {e.stderr or e.stdout or e}")
+                _scp_file(str(runtime_zip_path), f"{SERVER}:{REMOTE}/", timeout=600)
+            except Exception as e:
+                print(f"❌ runtime.zip 上传失败: {e}")
                 zip_path.unlink(missing_ok=True)
                 runtime_zip_path.unlink(missing_ok=True)
                 return False
@@ -1398,25 +1431,17 @@ def publish_launcher(*, upload: bool, changelog: str = "", build: bool = False, 
             print(f"🚀 上传 {len(wheels_bundle['files'])} 个 wheels → {SERVER}:{wheel_dir}/")
             try:
                 _remote_mkdir(wheel_dir)
-                subprocess.run(
-                    ["scp", *[str(p) for p in wheels_bundle["files"]],
-                     f"{SERVER}:{wheel_dir}/"],
-                    check=True, capture_output=True, text=True, timeout=300,
-                    encoding="utf-8", errors="replace",
-                )
+                for p in wheels_bundle["files"]:
+                    _scp_file(p, f"{SERVER}:{wheel_dir}/", timeout=300)
                 print("   ✓ wheels 平铺文件上传完成")
                 wheels_zip = wheels_bundle["zip"]
                 print(f"🚀 上传 {wheels_zip.name} → {SERVER}:{REMOTE}/")
-                subprocess.run(
-                    ["scp", str(wheels_zip), f"{SERVER}:{REMOTE}/"],
-                    check=True, capture_output=True, text=True, timeout=180,
-                    encoding="utf-8", errors="replace",
-                )
+                _scp_file(str(wheels_zip), f"{SERVER}:{REMOTE}/", timeout=600)
                 print("   ✓ wheels 压缩包上传完成")
                 if not _verify_upload(wheels_zip.name):
                     print("  ⚠ wheels 压缩包 HTTP 验证失败，自动部署可能仍不可用")
-            except subprocess.CalledProcessError as e:
-                print(f"❌ wheels 上传失败: {e.stderr or e.stdout or e}")
+            except Exception as e:
+                print(f"❌ wheels 上传失败: {e}")
                 zip_path.unlink(missing_ok=True)
                 if runtime_zip_path:
                     runtime_zip_path.unlink(missing_ok=True)

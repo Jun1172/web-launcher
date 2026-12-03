@@ -825,13 +825,15 @@ def _scp_file(src, dst, *, timeout=120):
                 encoding="utf-8", errors="replace",
             )
             return
-        except (subprocess.CalledProcessError, FileNotFoundError, OSError) as e:
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired,
+                FileNotFoundError, OSError) as e:
             if _TRANSPORT == "system":
                 raise
             print(f"  ℹ 系统 scp 不可用({type(e).__name__})，回退 paramiko")
     if src_remote and dst_remote or (not src_remote and not dst_remote):
         raise ValueError("scp 源和目标必须一端是远端")
     from pathlib import PurePosixPath
+    import os as _os
     c = _paramiko_connect()
     try:
         sftp = c.open_sftp()
@@ -839,7 +841,8 @@ def _scp_file(src, dst, *, timeout=120):
             if dst_remote:
                 remote = dst[len(SERVER) + 1:]
                 if remote.endswith("/"):
-                    remote = str(PurePosixPath(remote, PurePosixPath(str(src)).name))
+                    # 本机为 Windows 时 PurePosixPath 不识别反斜杠，须用 os.path.basename
+                    remote = str(PurePosixPath(remote, _os.path.basename(str(src))))
                 sftp.put(str(src), remote)
             else:
                 remote = src[len(SERVER) + 1:]

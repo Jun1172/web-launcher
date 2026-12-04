@@ -6,14 +6,17 @@
 单文件 HTTP 服务（ThreadingHTTPServer），前端 HTML/CSS/JS 全部内嵌，离线可用。
 
 文档来源规则：
-  1. @launcher  → 本应用 docs/（Web Launcher 项目说明书）
-  2. 各 APP     → apps/<group>/<app>/docs/（存在则整目录递归收录）
-  3. 无 docs/   → 收录应用根目录顶层 README.md（不递归，避免混入无关文件）
+  1. 各 APP     → apps/<group>/<app>/docs/（存在则整目录递归收录）
+  2. 无 docs/   → 收录应用根目录顶层 README.md（不递归，避免混入无关文件）
 
 支持格式：
   - .md / .markdown → Markdown 渲染阅读
   - .html / .htm    → iframe 原样加载（保留原始样式与交互，相对图片
                       经 /raw/ 路径路由自然解析，无需改写说明书内容）
+
+双语文档：英文版按「<原名>.en.md」命名（如 README.en.md），与中文版同目录。
+目录树不单列英文版文件，只给有英文版的条目打 has_en 标记；前端在英文界面
+（LANG==='en'）下优先加载 .en.md，缺失时回退中文版并提示。
 
 说明：marked.js 完整库体积较大且无法离线可靠内嵌，前端内置一个极简
 Markdown 渲染器，支持标题 / 列表 / 任务列表 / 代码块 / 表格 / 引用 /
@@ -47,7 +50,6 @@ PORT = get_port()
 
 # 应用根目录 & 文档目录
 BASE_DIR = Path(__file__).resolve().parent
-DOCS_DIR = BASE_DIR / "docs"
 APPS_DIR = BASE_DIR.parent.parent  # .../apps
 
 # 分组目录名 → 展示名
@@ -78,27 +80,20 @@ RAW_CT = {
 # 兼容旧名（Markdown 内嵌图片用）
 IMAGE_CT = RAW_CT
 
-# docs/ 缺失时自动生成的示例 README（运行时兜底，存在则不覆盖）
-SAMPLE_README = """# Web Launcher 项目说明书
-
-这是自动生成的示例文档。把项目说明、应用文档或部署手册放进 `docs/` 目录即可在左侧目录树浏览。
-
-## 说明书中心
-
-本页面已升级为**统一说明书管理器**：自动聚合 `apps/` 下所有应用的说明书。
-
-- 应用提供 `docs/` 目录 → 整目录收录（支持子目录）
-- 应用仅有根目录 `README.md` → 收录该文件
-- 无任何文档的应用自动隐藏
-"""
+# 双语文档：英文语言变体后缀（<原名>.en.md / <原名>.en.markdown）
+EN_VARIANT_SUFFIXES = (".en.md", ".en.markdown")
 
 
-def ensure_docs():
-    """确保 docs 目录存在；若缺失则创建并放入示例 README.md。"""
-    DOCS_DIR.mkdir(parents=True, exist_ok=True)
-    sample = DOCS_DIR / "README.md"
-    if not sample.exists():
-        sample.write_text(SAMPLE_README, encoding="utf-8")
+def en_variant_name(name):
+    """返回文件名对应的英文版文件名（README.md -> README.en.md）；非 md 文件返回 None。"""
+    low = name.lower()
+    if low.endswith(".md"):
+        return name[:-3] + ".en.md"
+    if low.endswith(".markdown"):
+        return name[:-9] + ".en.markdown"
+    return None
+
+# docs/ 缺失时不再自动生成示例文档；无文档的应用直接隐藏
 
 
 # ============================== 说明书来源扫描 ==============================
@@ -106,17 +101,12 @@ def ensure_docs():
 def scan_roots():
     """扫描全部说明书来源，返回注册表。
 
-    key 为路径前缀（如 "etws/iqcache-sync" 或 "@launcher"），value:
+    key 为路径前缀（如 "jigai/csot"），value:
       {key, label, icon, base, recursive, group}
     base 为该来源的根目录；recursive=False 时只收录顶层 .md 文件。
     """
     roots = {}
-    # 1) Launcher 项目自身文档
-    roots["@launcher"] = {
-        "key": "@launcher", "label": "Web Launcher 项目", "icon": "🚀",
-        "base": DOCS_DIR, "recursive": True, "group": None,
-    }
-    # 2) 各应用文档
+    # 各应用文档
     if APPS_DIR.is_dir():
         for group_dir in sorted(p for p in APPS_DIR.iterdir() if p.is_dir()):
             for app_dir in sorted(p for p in group_dir.iterdir() if p.is_dir()):
@@ -127,8 +117,6 @@ def scan_roots():
                     meta = json.loads(meta_file.read_text(encoding="utf-8"))
                 except Exception:
                     continue
-                if app_dir.name == "md-viewer":
-                    continue  # 自身文档已在 @launcher 来源中
                 app_id = str(meta.get("id") or app_dir.name)
                 docs = app_dir / "docs"
                 if docs.is_dir():
@@ -192,6 +180,13 @@ def build_doc_tree(base, rel_path="", recursive=True):
         )
     except OSError:
         entries = []
+    # 同目录下实际存在的英文版文件名（小写），用于给基础文档打 has_en 标记
+    en_names = set()
+    for entry in entries:
+        if entry.is_file():
+            en = en_variant_name(entry.name)
+            if en:
+                en_names.add(en.lower())
     for entry in entries:
         child_rel = f"{rel_path}/{entry.name}" if rel_path else entry.name
         if entry.is_dir():
@@ -200,30 +195,26 @@ def build_doc_tree(base, rel_path="", recursive=True):
                 if sub["children"]:
                     node["children"].append(sub)  # 只装图片等非文档的空目录不显示
         elif entry.suffix.lower() in ALLOWED_EXT:
-            node["children"].append({
+            if entry.name.lower().endswith(EN_VARIANT_SUFFIXES):
+                continue  # 英文语言变体不入树，由前端按界面语言自动切换加载
+            child = {
                 "name": entry.name,
                 "path": child_rel,
                 "type": "file",
                 "children": [],
-            })
+            }
+            en = en_variant_name(entry.name)
+            if en and en.lower() in en_names:
+                child["has_en"] = True  # 存在英文版，前端英文界面下加 (EN) 徽标
+            node["children"].append(child)
     return node
 
 
 def build_library():
-    """构建整个说明书库目录树：Launcher 项目 → 各分组 → 各应用 → 文档。"""
+    """构建整个说明书库目录树：分组 → 应用 → 文档。"""
     root_node = {"name": "说明书库", "path": "", "type": "dir", "children": []}
 
-    # 1) Launcher 项目文档（固定排最前）
-    lr = ROOTS["@launcher"]
-    ln = build_doc_tree(lr["base"], "", True)
-    ln["name"] = lr["label"]
-    ln["icon"] = lr["icon"]
-    ln["path"] = "@launcher"
-    for c in ln["children"]:
-        c["path"] = "@launcher/" + c["path"]
-    root_node["children"].append(ln)
-
-    # 2) 按分组聚合各应用
+    # 按分组聚合各应用
     groups = {}
     for root in ROOTS.values():
         if root["group"] is None:
@@ -294,6 +285,12 @@ details[open]>summary .arrow{transform:rotate(90deg)}
 .tree-file:hover{background:#1f2428;color:var(--text)}
 .tree-file.active{background:#2d333b;color:var(--accent);box-shadow:inset 2px 0 0 var(--accent)}
 .tree-file .ic{opacity:.7;font-size:13px}
+/* 英文版徽标：英文界面下有 .en.md 版本的条目旁显示 */
+.en-badge{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--accent);
+  border-radius:8px;color:var(--accent);font-size:10px;line-height:15px;font-weight:600;flex:none}
+/* 无英文版回退提示（横幅） */
+.lang-fallback{margin:0 0 18px;padding:10px 14px;border:1px solid #d29922;border-radius:8px;
+  background:rgba(210,153,34,.12);color:#e3b341;font-size:13px}
 
 /* 主区 */
 .main{flex:1;display:flex;flex-direction:column;min-width:0}
@@ -410,6 +407,10 @@ const I18N = {
 };
 let LANG = new URLSearchParams(location.search).get('lang')||localStorage.getItem('ps_lang')||'zh';
 function t(k){ return (I18N[LANG]&&I18N[LANG][k])||I18N.zh[k]||k; }
+// 无英文版回退提示（本身双语，仅英文界面回退中文文档时显示）
+var NO_EN_NOTICE = '该文档暂无英文版，当前显示中文版 / English version not available, showing Chinese';
+// 目录树数据缓存（语言切换时重绘以更新 EN 徽标）、目录开合状态
+var treeData = null, openState = {}, currentBase = '';
 // 服务端错误文案 → i18n key 映射（用于错误提示翻译）
 const ERR_KEYS = {
   '缺少 path 参数':'err_path',
@@ -433,6 +434,7 @@ function applyLang(){
   document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));
   document.querySelectorAll('[data-i18n-ph]').forEach(e=>e.placeholder=t(e.dataset.i18nPh));
   renderBreadcrumb(currentFile);
+  if(treeData) renderTree();  // 重绘目录树（EN 徽标跟随界面语言）
   if(contentState.type==='loading') showLoading();
   else if(contentState.type==='empty') showEmpty();
   else if(contentState.type==='error') paintError();
@@ -440,8 +442,13 @@ function applyLang(){
 window.addEventListener('message', e=>{
   const d=e&&e.data;
   if(d&&d.type==='ps-lang'&&(d.lang==='zh'||d.lang==='en')){
+    var prev = LANG;
     LANG=d.lang; try{localStorage.setItem('ps_lang',LANG);}catch(err){}
     applyLang();
+    // 语言切换后按新语言重新加载当前打开的文档（HTML 说明书除外）
+    if(prev!==LANG && contentState.type==='ok' && currentBase && !/\.html?$/i.test(currentBase)){
+      loadFile(currentBase);
+    }
   }
 });
 
@@ -643,8 +650,11 @@ function renderTreeNodes(nodes, container, ancestors){
   nodes.forEach(function(node){
     if(node.type === 'dir'){
       var chain = ancestors.concat([node.name]);
+      var key = chain.join('/');
       var det = document.createElement('details');
-      det.open = (ancestors.length < 1);  // 顶层分组默认展开, 应用层默认收起
+      // 首次渲染：顶层分组默认展开；重绘时沿用用户开合状态
+      det.open = openState.hasOwnProperty(key) ? openState[key] : (ancestors.length < 1);
+      det.addEventListener('toggle', function(){ openState[key] = det.open; });
       var sum = document.createElement('summary');
       sum.className = 'tree-folder';
       var icon = node.icon || '📁';
@@ -660,12 +670,20 @@ function renderTreeNodes(nodes, container, ancestors){
       f.className = 'tree-file';
       f.dataset.path = node.path;
       var ic = /\.html?$/i.test(node.name) ? '🌐' : '📄';
-      f.innerHTML = '<span class="ic">'+ic+'</span>'+escapeHtml(node.name);
+      // 英文界面下，有英文版的条目名旁加 (EN) 徽标
+      var badge = (LANG==='en' && node.has_en) ? '<span class="en-badge">EN</span>' : '';
+      f.innerHTML = '<span class="ic">'+ic+'</span>'+escapeHtml(node.name)+badge;
       fileChain[node.path] = ancestors.concat([node.name]);
       f.onclick = function(){ loadFile(node.path); };
       container.appendChild(f);
     }
   });
+}
+
+function renderTree(){
+  var tree = document.getElementById('tree');
+  tree.innerHTML = '';
+  renderTreeNodes((treeData && treeData.children) || [], tree, []);
 }
 
 function findFirstFile(node){
@@ -689,8 +707,35 @@ function renderBreadcrumb(path){
   bc.innerHTML = html;
 }
 
+// 英文版路径：<原名>.md -> <原名>.en.md（仅 Markdown 文档）
+function enDocPath(path){
+  var m = String(path||'').match(/^(.*)\.(md|markdown)$/i);
+  return m ? m[1] + '.en.' + m[2] : null;
+}
+
+function fetchDoc(path, onOk, onErr){
+  fetch('/api/file?path=' + encodeURIComponent(path))
+    .then(function(r){ return r.json(); })
+    .then(function(data){
+      if(data.error){ if(onErr) onErr(data.error); return; }
+      if(onOk) onOk(data.content);
+    })
+    .catch(function(e){
+      if(onErr) onErr(e.message);
+    });
+}
+
+// 渲染文档内容；noEn 为 true 时顶部显示无英文版回退提示
+function paintDoc(md, noEn){
+  contentState = {type:'ok'};
+  var notice = noEn ? '<div class="lang-fallback">🌐 '+NO_EN_NOTICE+'</div>' : '';
+  document.getElementById('content').innerHTML = notice + renderMarkdown(md);
+  document.querySelector('.content').scrollTop = 0;
+}
+
 function loadFile(path){
-  currentFile = path || '';
+  path = path || '';
+  currentBase = path;
   renderBreadcrumb(path);
   document.querySelectorAll('.tree-file').forEach(function(el){
     el.classList.toggle('active', el.dataset.path === path);
@@ -701,28 +746,36 @@ function loadFile(path){
   // HTML 说明书: iframe 经 /raw/ 路由原样加载, 相对图片自然解析
   // 注意: 内层保留 .md class, CSS ".content.htmldoc .md" 依赖它撑满容器
   // (flex-direction:row 下无样式的 flex item 会按内容收缩到 iframe 默认 300px)
-  if(/\.html?$/i.test(path || '')){
+  if(/\.html?$/i.test(path)){
     wrap.classList.add('htmldoc');
     content.className = 'md';
     contentState = {type:'ok'};
-    var segs = (path || '').split('/').map(encodeURIComponent).join('/');
+    currentFile = path;
+    var segs = path.split('/').map(encodeURIComponent).join('/');
     content.innerHTML = '<iframe class="html-frame" src="/raw/' + segs + '"></iframe>';
     return;
   }
   wrap.classList.remove('htmldoc');
   content.className = 'md';
   showLoading();
-  fetch('/api/file?path=' + encodeURIComponent(path))
-    .then(function(r){ return r.json(); })
-    .then(function(data){
-      if(data.error){ showError('', data.error); return; }
-      contentState = {type:'ok'};
-      content.innerHTML = renderMarkdown(data.content);
-      content.scrollTop = 0;
-    })
-    .catch(function(e){
-      showError('err_load', e.message);
+  var enp = (LANG==='en') ? enDocPath(path) : null;
+  if(enp && !/\.en\.md$/i.test(path)){
+    // 英文界面：优先请求 .en.md，缺失则回退中文版并提示
+    fetchDoc(enp, function(txt){
+      currentFile = enp;
+      paintDoc(txt, false);
+    }, function(){
+      fetchDoc(path, function(txt){
+        currentFile = path;
+        paintDoc(txt, true);
+      }, function(err){ showError('', err); });
     });
+  } else {
+    fetchDoc(path, function(txt){
+      currentFile = path;
+      paintDoc(txt, false);
+    }, function(err){ showError('', err); });
+  }
 }
 
 function toggleSidebar(force){
@@ -737,7 +790,8 @@ function init(){
   fetch('/api/tree')
     .then(function(r){ return r.json(); })
     .then(function(tree){
-      renderTreeNodes(tree.children || [], document.getElementById('tree'));
+      treeData = tree;
+      renderTree();
       var first = findFirstFile(tree);
       if(first) loadFile(first);
       else showEmpty();
@@ -828,8 +882,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ensure_docs()
-
     n_apps = sum(1 for r in scan_roots().values() if r["group"])
     print(f"📚 md-viewer 说明书中心 → http://127.0.0.1:{PORT}")
     print(f"   收录来源: Launcher 项目文档 + {n_apps} 个应用说明书")

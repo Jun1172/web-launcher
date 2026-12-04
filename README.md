@@ -49,21 +49,21 @@ python tools/package.py    # PyInstaller 构建 launcher.exe
 
 ## 文档导航
 
-完整说明书在 Launcher 桌面里的 **说明书中心（md-viewer）** 阅读，源文件位于 `apps/system/md-viewer/docs/`：
+完整说明书在 Launcher 桌面里的 **说明书中心（md-viewer）** 阅读；项目开发文档已随 v1.1 移出应用包，源文件位于仓库根 `doc/docs/`：
 
 | 文档 | 内容 |
 |---|---|
-| [00-项目说明书](apps/system/md-viewer/docs/00-项目说明书.md) | 总览、界面截图、仓库地址 |
-| [01-快速开始](apps/system/md-viewer/docs/01-快速开始.md) | 环境要求、首次启动 |
-| [02-项目架构](apps/system/md-viewer/docs/02-项目架构.md) | 模块划分与数据流 |
-| [03-应用接入](apps/system/md-viewer/docs/03-应用接入.md) | app.json 全字段、图标规则、应用开发 |
-| [04-进程管理](apps/system/md-viewer/docs/04-进程管理.md) | 端口分配、进程守护、日志轮转 |
-| [05-发布与仓库](apps/system/md-viewer/docs/05-发布与仓库.md) | publish.py 全流程、standalone、源码保护 |
-| [06-HTTP-API](apps/system/md-viewer/docs/06-HTTP-API.md) | 全部 API 端点 |
-| [07-核心流程动画演示](apps/system/md-viewer/docs/07-核心流程动画演示.html) | 发布 / 启动 / OTA 三大流程动画 |
-| [07-自更新与部署](apps/system/md-viewer/docs/07-自更新与部署.md) | 双模式 OTA、安全与嵌入式部署 |
-| [08-界面与交互](apps/system/md-viewer/docs/08-界面与交互.md) | 桌面、Dock、布局与主题 |
-| [09-嵌入式资源优化](apps/system/md-viewer/docs/09-嵌入式资源优化.md) | 低配设备优化与配置加载位置 |
+| [00-项目说明书](doc/docs/00-项目说明书.md) | 总览、界面截图、仓库地址 |
+| [01-快速开始](doc/docs/01-快速开始.md) | 环境要求、首次启动 |
+| [02-项目架构](doc/docs/02-项目架构.md) | 模块划分与数据流 |
+| [03-应用接入](doc/docs/03-应用接入.md) | app.json 全字段、图标规则、应用开发 |
+| [04-进程管理](doc/docs/04-进程管理.md) | 端口分配、进程守护、日志轮转 |
+| [05-发布与仓库](doc/docs/05-发布与仓库.md) | publish.py 全流程、standalone、源码保护 |
+| [06-HTTP-API](doc/docs/06-HTTP-API.md) | 全部 API 端点 |
+| [07-核心流程动画演示](doc/docs/07-核心流程动画演示.html) | 发布 / 启动 / OTA 三大流程动画 |
+| [07-自更新与部署](doc/docs/07-自更新与部署.md) | 双模式 OTA、安全与嵌入式部署 |
+| [08-界面与交互](doc/docs/08-界面与交互.md) | 桌面、Dock、布局与主题 |
+| [09-嵌入式资源优化](doc/docs/09-嵌入式资源优化.md) | 低配设备优化与配置加载位置 |
 
 其他：[应用接入指南](apps/README.md) · [Repo 服务器部署](doc/REPO服务器端-部署.md) · [WebView 安装](doc/WebView安装.md)
 

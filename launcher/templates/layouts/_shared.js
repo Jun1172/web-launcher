@@ -14,6 +14,128 @@ let APPS=[], current=null, recentsOpen=false, suppress=false;
 const pages={}, openedOrder=[];
 const $=id=>document.getElementById(id);
 
+/* ── 中英文切换（launcher 自身 UI）──
+ * 静态文案：<span data-i18n="key">中文默认</span>；含 HTML 的用 data-i18n-html。
+ * 动态文案：t('key')。语言存 localStorage('ps_lang')，默认 zh。
+ * THEMES/LAYOUTS 名称由后端注入（中文），前端 THEME_I18N/LAYOUT_I18N 提供英文映射。 */
+const I18N = {
+  greeting_morning: {zh:'早上好', en:'Good morning'},
+  greeting_afternoon: {zh:'下午好', en:'Good afternoon'},
+  greeting_evening: {zh:'晚上好', en:'Good evening'},
+  greeting_welcome: {zh:'欢迎使用', en:'Welcome to'},
+  recents_title: {zh:'最近任务', en:'Recent apps'},
+  recents_clear: {zh:'全部清除', en:'Clear all'},
+  recents_collapse: {zh:'▼ 收起', en:'▼ Collapse'},
+  recents_collapse_short: {zh:'收起', en:'Collapse'},
+  recents_tip: {zh:'上滑卡片清除单个 · 空白处下滑关闭 · 点击卡片回到应用',
+                en:'Swipe card up to close · Swipe down on blank area to dismiss · Tap card to resume'},
+  recents_empty: {zh:'没有运行中的应用', en:'No running apps'},
+  proc_running: {zh:'进程运行中', en:'Process running'},
+  proc_running_bg: {zh:'进程运行中（后台）', en:'Process running (background)'},
+  proc_keepalive: {zh:'页面保活中', en:'Page kept alive'},
+  layout_title: {zh:'布局编辑', en:'Layout settings'},
+  layout_desc_grid: {zh:'切换桌面布局风格与配色；勾选 <b style="color:var(--text-primary)">Dock</b> 常驻底部，勾选 <b style="color:var(--text-primary)">自启</b> 随 launcher 启动在后台运行（不开页面），勾选 <b style="color:var(--danger)">隐藏</b> 从桌面移除；「启动自动进入」选择 launcher 打开后自动展示的应用。所有修改即时生效。',
+                     en:'Switch desktop layout & theme; tick <b style="color:var(--text-primary)">Dock</b> to pin at bottom, tick <b style="color:var(--text-primary)">Autostart</b> to run at launcher startup in background (no page), tick <b style="color:var(--danger)">Hidden</b> to remove from desktop; "Auto-enter" picks the app shown when launcher opens. All changes apply instantly.'},
+  layout_desc_metro: {zh:'切换桌面布局风格与配色；勾选 <b style="color:var(--text-primary)">Dock</b> 常驻顶部为大磁贴，勾选 <b style="color:var(--text-primary)">自启</b> 随 launcher 启动在后台运行（不开页面），勾选 <b style="color:var(--danger)">隐藏</b> 从桌面移除；「启动自动进入」选择 launcher 打开后自动展示的应用。所有修改即时生效。',
+                      en:'Switch desktop layout & theme; tick <b style="color:var(--text-primary)">Dock</b> to pin on top as large tiles, tick <b style="color:var(--text-primary)">Autostart</b> to run at launcher startup in background (no page), tick <b style="color:var(--danger)">Hidden</b> to remove from desktop; "Auto-enter" picks the app shown when launcher opens. All changes apply instantly.'},
+  layout_desc_sidebar: {zh:'切换桌面布局风格与配色；勾选 <b style="color:var(--text-primary)">Dock</b> 常驻侧栏置顶，勾选 <b style="color:var(--text-primary)">自启</b> 随 launcher 启动在后台运行（不开页面），勾选 <b style="color:var(--danger)">隐藏</b> 从桌面移除；「启动自动进入」选择 launcher 打开后自动展示的应用。所有修改即时生效。',
+                        en:'Switch desktop layout & theme; tick <b style="color:var(--text-primary)">Dock</b> to pin at sidebar top, tick <b style="color:var(--text-primary)">Autostart</b> to run at launcher startup in background (no page), tick <b style="color:var(--danger)">Hidden</b> to remove from desktop; "Auto-enter" picks the app shown when launcher opens. All changes apply instantly.'},
+  layout_style: {zh:'布局风格', en:'Layout style'},
+  theme_style: {zh:'桌面风格', en:'Theme'},
+  hide_all: {zh:'全部隐藏', en:'Hide all'},
+  show_all: {zh:'全部显示', en:'Show all'},
+  sys_tag: {zh:'系统', en:'SYS'},
+  hidden_tag: {zh:'隐藏', en:'Hidden'},
+  loading: {zh:'加载中…', en:'Loading…'},
+  no_apps: {zh:'暂无应用', en:'No apps yet'},
+  load_failed: {zh:'加载失败：', en:'Load failed: '},
+  saved: {zh:'已保存', en:'Saved'},
+  save_failed: {zh:'保存失败', en:'Save failed'},
+  theme_switched: {zh:'风格已切换：', en:'Theme switched: '},
+  layout_switching: {zh:'布局切换中…', en:'Switching layout…'},
+  back_home: {zh:'回桌面', en:'Home'},
+  back_home_home: {zh:'🏠 回桌面', en:'🏠 Home'},
+  exit_app: {zh:'✕ 退出', en:'✕ Exit'},
+  starting: {zh:'正在启动', en:'Starting'},
+  starting2: {zh:'正在拉起进程，等待端口就绪…', en:'Launching process, waiting for port ready…'},
+  bg_running: {zh:'后台运行中', en:'running in background'},
+  start_failed: {zh:'启动失败', en:'failed to start'},
+  see_log: {zh:'完整日志见应用目录 data/app-output.log', en:'Full log in app dir data/app-output.log'},
+  unknown_reason: {zh:'未知原因', en:'Unknown reason'},
+  close_confirm: {zh:'确定关闭所有 {n} 个运行中的应用？（进程将被回收）',
+                  en:'Close all {n} running apps? (processes will be terminated)'},
+  closed_n: {zh:'已关闭 {n} 个后台进程', en:'Terminated {n} background processes'},
+  rt_wheels: {zh:'依赖包下载中', en:'Downloading packages'},
+  rt_runtime: {zh:'运行时下载中', en:'Downloading runtime'},
+  rt_deploying: {zh:'正在部署运行时…', en:'Deploying runtime…'},
+  rt_missing: {zh:'⚠ 运行时缺失', en:'⚠ Runtime missing'},
+  rt_retry: {zh:'点击重试', en:'Tap to retry'},
+  rt_checking: {zh:'正在检查运行环境…', en:'Checking runtime…'},
+  rt_confirm_dl: {zh:'Python 运行时缺失，是否立即下载？\n\n下载完成后会自动部署运行时和依赖包。',
+                  en:'Python runtime is missing. Download now?\n\nRuntime and packages will be deployed automatically after download.'},
+  rt_dl_start: {zh:'正在启动运行时和依赖包下载…', en:'Starting runtime & package download…'},
+  rt_dl_ok: {zh:'下载已开始，请稍候…', en:'Download started, please wait…'},
+  rt_dl_fail: {zh:'启动下载失败：', en:'Failed to start download: '},
+  rt_req_fail: {zh:'请求失败：', en:'Request failed: '},
+  rt_size_unknown: {zh:'大小未知', en:'size unknown'},
+  notify_default: {zh:'提醒', en:'Notice'},
+  lang_switched: {zh:'已切换为中文', en:'Switched to English'},
+  side_pinned: {zh:'置顶', en:'Pinned'},
+  side_all_apps: {zh:'全部应用', en:'All apps'},
+  app_launcher: {zh:'应用启动器', en:'App Launcher'},
+  pick_from_side: {zh:'从左侧选择应用', en:'Pick an app from the left'},
+};
+const THEME_I18N = {
+  'tech-dark': {zh:'深空靛蓝', en:'Deep Indigo'},
+  'aurora-pro': {zh:'深空青', en:'Aurora Teal'},
+  'light-simple': {zh:'晨雾浅灰', en:'Morning Mist'},
+  'light-warm': {zh:'冰川浅蓝', en:'Glacier Blue'},
+  'light-mint': {zh:'云雾薰衣草', en:'Lavender Mist'},
+  'macos-dock': {zh:'暗夜紫', en:'Midnight Violet'},
+};
+const LAYOUT_I18N = {
+  'grid': {zh:'九宫格', en:'Grid'},
+  'list': {zh:'列表式', en:'List'},
+  'sidebar': {zh:'侧边栏', en:'Sidebar'},
+  'metro': {zh:'磁贴', en:'Metro'},
+};
+let currentLang='zh';
+function t(key, vars){
+  const item=I18N[key];
+  let s=item?(item[currentLang]!==undefined?item[currentLang]:item.zh):(key);
+  if(vars) for(const k in vars) s=s.replace('{'+k+'}', vars[k]);
+  return s;
+}
+function applyI18n(){
+  document.querySelectorAll('[data-i18n]').forEach(el=>{
+    el.textContent=t(el.dataset.i18n);
+  });
+  document.querySelectorAll('[data-i18n-html]').forEach(el=>{
+    el.innerHTML=t(el.dataset.i18nHtml);
+  });
+  document.querySelectorAll('[data-i18n-title]').forEach(el=>{
+    el.title=t(el.dataset.i18nTitle);
+  });
+  document.documentElement.lang=currentLang==='zh'?'zh-CN':'en';
+}
+function setLang(lang){
+  currentLang=(lang==='en')?'en':'zh';
+  try{localStorage.setItem('ps_lang', currentLang);}catch(e){}
+  applyI18n();
+  /* 广播语言到所有已打开的应用 iframe（跨源 postMessage；无 i18n 的应用自动忽略） */
+  document.querySelectorAll('iframe').forEach(f=>{
+    try{f.contentWindow.postMessage({type:'ps-lang', lang:currentLang},'*');}catch(e){}
+  });
+  const g=$('cwGreeting'); if(g) updateGreeting();
+  if(typeof renderThemeList==='function')renderThemeList();
+  if(typeof renderLayoutPicker==='function')renderLayoutPicker();
+  if($('layoutMask').classList.contains('show'))renderLayoutList();
+  if(recentsOpen)renderRecents();
+  if(typeof buildHome==='function')buildHome();
+  showToast(t('lang_switched'));
+}
+try{ currentLang=(localStorage.getItem('ps_lang')==='en')?'en':'zh'; }catch(e){}
+
 /* ── 工具 ─ */
 function showToast(msg,dur){const d=document.createElement('div');d.className='__toast';
   d.textContent=msg;document.body.appendChild(d);
@@ -24,7 +146,7 @@ function showToast(msg,dur){const d=document.createElement('div');d.className='_
 function showNotify(n){
   const d=document.createElement('div');d.className='__notify';
   d.innerHTML='<div class="n-head"><span class="n-icon">'+esc(n.icon||'🔔')+'</span>'
-    +'<span class="n-app">'+esc(n.app||'提醒')+'</span></div>'
+    +'<span class="n-app">'+esc(n.app||t('notify_default'))+'</span></div>'
     +'<div class="n-title">'+esc(n.title||'')+'</div>'
     +'<div class="n-body">'+esc(n.body||'')+'</div>';
   document.body.appendChild(d);
@@ -33,6 +155,8 @@ function showNotify(n){
     setTimeout(()=>d.remove(),320);}, 6000);
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+/* 展示名：英文环境下优先 name_en（app.json 已内置），中文回退 name */
+function dispName(a){ return (currentLang==='en'&&a.name_en)?a.name_en:a.name; }
 function iconHtml(a, cls){
   const fallback=esc(a.icon||'📦');
   if(!a.icon_file) return fallback;
@@ -40,25 +164,25 @@ function iconHtml(a, cls){
   const src='/api/app-icon?id='+encodeURIComponent(a.id);
   return `<img class="${c}" src="${src}" alt="" draggable="false" onerror="this.style.display='none';this.nextElementSibling.style.display='inline'"><span class="${c}-fallback" style="display:none">${fallback}</span>`;
 }
-function clUL(text){if(!text)return'<li style="opacity:.4">暂无</li>';
-  return String(text).split('\n').map(s=>s.trim().replace(/^[-•*]\s*/,'')).filter(Boolean)
-    .map(s=>'<li>'+esc(s)+'</li>').join('')||'<li style="opacity:.4">暂无</li>';}
-
 /* ── 时钟 / 网络 / 电量 / 问候语 ── */
 function updateGreeting() {
   const h = new Date().getHours();
-  let greet = '晚上好';
-  if (h >= 5 && h < 12) greet = '早上好';
-  else if (h >= 12 && h < 18) greet = '下午好';
-  const g=$('cwGreeting'); if(g) g.textContent = greet + '，欢迎使用';
+  let key = 'greeting_evening';
+  if (h >= 5 && h < 12) key = 'greeting_morning';
+  else if (h >= 12 && h < 18) key = 'greeting_afternoon';
+  const g=$('cwGreeting'); if(g) g.textContent = t(key) + '，' + t('greeting_welcome');
 }
 
 function tick(){
   const d=new Date(), p=n=>String(n).padStart(2,'0');
-  const t=p(d.getHours())+':'+p(d.getMinutes());
-  $('sbTime').textContent=t;
-  const cwT=$('cwTime'); if(cwT) cwT.textContent=t;
-  const cwD=$('cwDate'); if(cwD) cwD.textContent=`${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日 周${'日一二三四五六'[d.getDay()]}`;
+  const tstr=p(d.getHours())+':'+p(d.getMinutes());
+  $('sbTime').textContent=tstr;
+  const cwT=$('cwTime'); if(cwT) cwT.textContent=tstr;
+  const cwD=$('cwDate');
+  if(cwD) cwD.textContent = currentLang==='en'
+    ? ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()]+', '+
+      (d.getMonth()+1)+'/'+d.getDate()+'/'+d.getFullYear()
+    : `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日 周${'日一二三四五六'[d.getDay()]}`;
   updateGreeting();
 }
 tick(); setInterval(tick, 1000);
@@ -77,16 +201,16 @@ async function openApp(a){
     pg=document.createElement('div');pg.className='page';
     const isBg=!a.cmd||(a.cmd&&a.port==null);
     if(isBg){
-      pg.innerHTML=`<div class="bar"><span>${iconHtml(a,'app-icon-image')} ${esc(a.name)}</span>
-        <span><button onclick="goHome()"> 回桌面</button>
-        <button onclick="killApp('${a.id}')">✕ 退出</button></span></div>
-        <div class="loading">正在启动 ${esc(a.name)}…</div>
-        <div style="text-align:center;margin-top:40px;color:var(--text-secondary)">${esc(a.name)} 后台运行中</div>`;
+      pg.innerHTML=`<div class="bar"><span>${iconHtml(a,'app-icon-image')} ${esc(dispName(a))}</span>
+        <span><button onclick="goHome()"> ${t('back_home')}</button>
+        <button onclick="killApp('${a.id}')">${t('exit_app')}</button></span></div>
+        <div class="loading">${t('starting')} ${esc(dispName(a))}…</div>
+        <div style="text-align:center;margin-top:40px;color:var(--text-secondary)">${esc(dispName(a))} ${t('bg_running')}</div>`;
     }else{
-      pg.innerHTML=`<div class="bar"><span>${iconHtml(a,'app-icon-image')} ${esc(a.name)}</span>
-        <span><button onclick="goHome()">🏠 回桌面</button>
-        <button onclick="killApp('${a.id}')">✕ 退出</button></span></div>
-        <div class="loading">正在拉起进程，等待端口就绪…</div>
+      pg.innerHTML=`<div class="bar"><span>${iconHtml(a,'app-icon-image')} ${esc(dispName(a))}</span>
+        <span><button onclick="goHome()">${t('back_home_home')}</button>
+        <button onclick="killApp('${a.id}')">${t('exit_app')}</button></span></div>
+        <div class="loading">${t('starting2')}</div>
         <iframe allow="modals" style="display:none"></iframe><div class="gz"></div>`;
     }
     document.body.appendChild(pg);pages[a.id]=pg;openedOrder.push(a.id);}
@@ -96,15 +220,15 @@ async function openApp(a){
   const iframe=pg.querySelector('iframe'),ld=pg.querySelector('.loading');
   if(j.url){
     if(j.ok&&(!wasRunning||!iframe.src)){
-      iframe.src=j.url+(j.url.includes('?')?'&':'?')+'t='+Date.now();
+      iframe.src=j.url+(j.url.includes('?')?'&':'?')+'lang='+currentLang+'&t='+Date.now();
       iframe.onload=()=>{ld.style.display='none';iframe.style.display='block';};
     }else{ld.style.display='none';iframe.style.display='block';}
   }else if(!j.ok){
     // 启动失败必须可见：否则窗口只剩空白，用户无从下手
     ld.style.display='block';
-    ld.innerHTML='❌ '+esc(a.name)+' 启动失败<div style="font-size:12px;opacity:.65;margin-top:8px;white-space:pre-line;line-height:1.6">'
-      +esc(j.reason||'未知原因')+'</div>'
-      +'<div style="font-size:11px;opacity:.45;margin-top:10px">完整日志见应用目录 data/app-output.log</div>';
+    ld.innerHTML='❌ '+esc(dispName(a))+' '+t('start_failed')+'<div style="font-size:12px;opacity:.65;margin-top:8px;white-space:pre-line;line-height:1.6">'
+      +esc(j.reason||t('unknown_reason'))+'</div>'
+      +'<div style="font-size:11px;opacity:.45;margin-top:10px">'+t('see_log')+'</div>';
   }else{ ld.style.display='none'; }
   poll();}
 
@@ -156,7 +280,7 @@ function rCard(id){
   const c=document.createElement('div');c.className='card';c.dataset.id=id;
   c.innerHTML=`<button class="x">✕</button>
     <div class="tile" style="--c:${a.color}">${iconHtml(a,'app-icon-image')}</div>
-    <div class="name">${esc(a.name)}</div><div class="st">${a.running?(bg?'进程运行中（后台）':'进程运行中'):'页面保活中'}</div>`;
+    <div class="name">${esc(dispName(a))}</div><div class="st">${a.running?(bg?t('proc_running_bg'):t('proc_running')):t('proc_keepalive')}</div>`;
   let sy=null,mvY=0;
   c.addEventListener('pointerdown',e=>{sy=e.clientY;c.setPointerCapture(e.pointerId);c.style.transition='none';});
   c.addEventListener('pointermove',e=>{if(sy==null)return;mvY=e.clientY-sy;if(mvY<0)c.style.transform=`translateY(${mvY}px)`;});
@@ -171,13 +295,13 @@ function rCard(id){
 function renderRecents(){
   const box=$('rCards');box.innerHTML='';
   const ids=recentsIds().slice().reverse();
-  if(!ids.length){box.innerHTML='<div class="rEmpty">没有运行中的应用</div>';return;}
+  if(!ids.length){box.innerHTML='<div class="rEmpty">'+t('recents_empty')+'</div>';return;}
   ids.forEach(id=>{const c=rCard(id);if(c)box.appendChild(c);});
 }
 
 $('clearAll').onclick=async ()=>{
   const ids=recentsIds();const n=ids.length;if(!n)return;
-  if(!confirm(`确定关闭所有 ${n} 个运行中的应用？（进程将被回收）`))return;
+  if(!confirm(t('close_confirm',{n:n})))return;
   const all=ids;
   for(const id of all){
     if(pages[id]){
@@ -195,7 +319,7 @@ $('clearAll').onclick=async ()=>{
     if(current){current=null;$('home').classList.remove('dim');}
     if(recentsOpen)renderRecents();
     poll();
-    showToast(`已关闭 ${all.length} 个后台进程`);},100);};
+    showToast(t('closed_n',{n:all.length}));},100);};
 $('closeR').onclick=closeRecents;
 
 /* ── 主题切换 ── */
@@ -217,8 +341,12 @@ async function setTheme(theme){
   try{
     await fetch('/api/layout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({theme})});
     const t=THEMES.find(x=>x.id===theme);
-    showToast('风格已切换：'+(t?t.name:theme));
-  }catch(e){showToast('保存失败');}
+    showToast(t('theme_switched')+(t?t.id:''));
+  }catch(e){showToast(t('save_failed'));}
+}
+function themeName(tid){
+  const m=THEME_I18N[tid];
+  return m?(m[currentLang]||m.zh):tid;
 }
 function renderThemeList(){
   const box=$('themeList');if(!box)return;
@@ -227,20 +355,24 @@ function renderThemeList(){
     const b=document.createElement('button');
     b.className='themeBtn'+(t.id===currentTheme?' active':'');
     b.dataset.tid=t.id;
-    b.innerHTML=`<span class="sw" style="background:${t.swatch}"></span>${esc(t.name)}`;
+    b.innerHTML=`<span class="sw" style="background:${t.swatch}"></span>${esc(themeName(t.id))}`;
     b.onclick=()=>setTheme(t.id);
     box.appendChild(b);
   });
 }
 
 /* ── 布局风格切换 ── */
+function layoutName(lid){
+  const m=LAYOUT_I18N[lid];
+  return m?(m[currentLang]||m.zh):lid;
+}
 async function setLayout(layout){
   if(!LAYOUTS.some(l=>l.id===layout))return;
   try{
     await fetch('/api/layout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({layout})});
-    showToast('布局切换中…');
+    showToast(t('layout_switching'));
     setTimeout(()=>location.reload(),300);
-  }catch(e){showToast('保存失败');}
+  }catch(e){showToast(t('save_failed'));}
 }
 function renderLayoutPicker(){
   const box=$('layoutPicker');if(!box)return;
@@ -249,7 +381,7 @@ function renderLayoutPicker(){
     const b=document.createElement('button');
     b.className='layoutBtn'+(l.id===currentLayout?' active':'');
     b.dataset.lid=l.id;
-    b.innerHTML=`<span>${l.icon||''}</span>${esc(l.name)}`;
+    b.innerHTML=`<span>${l.icon||''}</span>${esc(layoutName(l.id))}`;
     b.onclick=()=>setLayout(l.id);
     box.appendChild(b);
   });
@@ -268,16 +400,16 @@ $('layoutMask').addEventListener('click',e=>{if(e.target.id==='layoutMask')close
 
 async function renderLayoutList(){
   const box=$('layList');
-  box.innerHTML='<div style="padding:14px;color:var(--text-secondary)">加载中…</div>';
+  box.innerHTML='<div style="padding:14px;color:var(--text-secondary)">'+t('loading')+'</div>';
   let apps, ly;
   try{
     [apps, ly] = await Promise.all([
       fetch('/api/apps?all=1').then(r=>r.json()),   // 全量(含已隐藏): 否则隐藏项消失、再保存会被洗掉复活
       fetch('/api/layout').then(r=>r.json())
     ]);
-  }catch(e){ box.innerHTML='<div style="padding:14px;color:var(--danger)">加载失败：'+esc(e.message)+'</div>'; return; }
+  }catch(e){ box.innerHTML='<div style="padding:14px;color:var(--danger)">'+t('load_failed')+esc(e.message)+'</div>'; return; }
 
-  if(!apps.length){ box.innerHTML='<div style="padding:14px;color:var(--text-secondary)">暂无应用</div>'; return; }
+  if(!apps.length){ box.innerHTML='<div style="padding:14px;color:var(--text-secondary)">'+t('no_apps')+'</div>'; return; }
 
   // 用户未保存过布局时 ly.dock 为 null → 用 app.json 的 dock 默认值显示
   // 一旦用户保存过（哪怕清空），ly.dock 是数组 → 按用户选择判定
@@ -292,9 +424,9 @@ async function renderLayoutList(){
     const row=document.createElement('div'); row.className='layRow';
     row.innerHTML=
       '<span class="ic" style="color:'+(a.color||'#888')+'">'+iconHtml(a,'app-icon-image')+'</span>'+
-      '<span class="nm">'+esc(a.name)+(a.system?'<small>系统</small>':'')+'</span>'+
+      '<span class="nm">'+esc(dispName(a))+(a.system?'<small>'+t('sys_tag')+'</small>':'')+'</span>'+
       '<label class="cb"><input type="checkbox" data-id="'+a.id+'" data-field="dock" '+(inDock?'checked':'')+'> Dock</label>'+
-      '<label class="cb hideLbl"><input type="checkbox" data-id="'+a.id+'" data-field="hidden" '+(isHidden?'checked':'')+'> <span>隐藏</span></label>';
+      '<label class="cb hideLbl"><input type="checkbox" data-id="'+a.id+'" data-field="hidden" '+(isHidden?'checked':'')+'> <span>'+t('hidden_tag')+'</span></label>';
     box.appendChild(row);
   });
 }
@@ -329,11 +461,11 @@ async function saveLayout(){
     });
     const j=await r.json();
     if(j.ok){
-      showToast('已保存');
+      showToast(t('saved'));
       await poll();
       if(typeof buildHome==='function')buildHome();
-    } else { alert('保存失败：'+j.msg); }
-  }catch(e){ alert('请求失败：'+e.message); }
+    } else { alert(t('save_failed')+': '+j.msg); }
+  }catch(e){ alert(t('rt_req_fail')+e.message); }
 }
 
 /* ── 轮询 ── */
@@ -388,6 +520,17 @@ addEventListener('keydown',e=>{if(e.key==='Escape'){
   else goHome();}});
 
 /* ── 初始化 ── */
+/* 语言切换按钮（状态栏）：显示目标语言，点击切换并记忆 */
+(function initLang(){
+  applyI18n();
+  const lb=$('langBtn');
+  if(!lb)return;
+  lb.textContent=currentLang==='zh'?'EN':'中';
+  lb.onclick=()=>{
+    setLang(currentLang==='zh'?'en':'zh');
+    lb.textContent=currentLang==='zh'?'EN':'中';
+  };
+})();
 initTheme();
 poll().then(async ()=>{
   if(typeof buildHome==='function')buildHome();
@@ -520,7 +663,7 @@ function renderDownloadPanel(title,pct,done,total,speed){
   var safePct=Math.max(0,Math.min(100,Number(pct)||0));
   ind.innerHTML='<div class="rt-head"><span class="rt-title">⬇ '+esc(title)+'</span><span class="rt-percent">'+safePct+'%</span></div>'
     +'<div class="rt-track"><div class="rt-fill" style="width:'+safePct+'%"></div></div>'
-    +'<div class="rt-meta"><span>'+fmtBytes(done)+' / '+(Number(total)>0?fmtBytes(total):'大小未知')+'</span><span>'+fmtRate(speed)+'</span></div>';
+    +'<div class="rt-meta"><span>'+fmtBytes(done)+' / '+(Number(total)>0?fmtBytes(total):t('rt_size_unknown'))+'</span><span>'+fmtRate(speed)+'</span></div>';
   ind.style.display='block';
   ind.style.cursor='default';
   ind.onclick=null;
@@ -533,15 +676,15 @@ function updateRuntimeIndicator(){
   console.log('[runtime] 状态更新:',st);
 
   if(st.wheels_downloading){
-    renderDownloadPanel('依赖包下载中',st.wheels_progress,st.wheels_size_downloaded,st.wheels_size_total,st.wheels_speed_bps);
+    renderDownloadPanel(t('rt_wheels'),st.wheels_progress,st.wheels_size_downloaded,st.wheels_size_total,st.wheels_speed_bps);
     return;
   }
   if(st.downloading){
-    renderDownloadPanel('运行时下载中',st.progress,st.size_downloaded,st.size_total,st.speed_bps);
+    renderDownloadPanel(t('rt_runtime'),st.progress,st.size_downloaded,st.size_total,st.speed_bps);
     return;
   }
   if(st.extracting){
-    ind.innerHTML='<div class="rt-head"><span class="rt-title">正在部署运行时…</span><span class="rt-percent">请稍候</span></div>';
+    ind.innerHTML='<div class="rt-head"><span class="rt-title">'+t('rt_deploying')+'</span><span class="rt-percent"></span></div>';
     ind.style.display='block'; ind.style.cursor='default'; ind.onclick=null;
     return;
   }
@@ -552,31 +695,31 @@ function updateRuntimeIndicator(){
   }
 
   if(st.error || st.ready===false){
-    ind.innerHTML='<div class="rt-head"><span class="rt-title">⚠ 运行时缺失</span><span class="rt-percent">点击重试</span></div>';
+    ind.innerHTML='<div class="rt-head"><span class="rt-title">'+t('rt_missing')+'</span><span class="rt-percent">'+t('rt_retry')+'</span></div>';
     ind.style.display='block';
     ind.style.cursor='pointer';
     ind.onclick=function(){
-      if(confirm('Python 运行时缺失，是否立即下载？\n\n下载完成后会自动部署运行时和依赖包。')) downloadRuntime();
+      if(confirm(t('rt_confirm_dl'))) downloadRuntime();
     };
-    ind.title='点击下载运行时';
+    ind.title=t('rt_retry');
     return;
   }
 
-  ind.innerHTML='<div class="rt-head"><span class="rt-title">正在检查运行环境…</span></div>';
+  ind.innerHTML='<div class="rt-head"><span class="rt-title">'+t('rt_checking')+'</span></div>';
   ind.style.display='block'; ind.style.cursor='default'; ind.onclick=null;
 }
 
 function downloadRuntime(){
   console.log('[runtime] 开始下载');
-  showToast('正在启动运行时和依赖包下载…');
+  showToast(t('rt_dl_start'));
   fetch('/api/runtime/download')
     .then(function(r){return r.json();})
     .then(function(j){
       console.log('[runtime] 下载响应:',j);
-      if(j.ok){showToast('下载已开始，请稍候…');}
-      else showToast('启动下载失败：'+(j.msg||'未知错误'));
+      if(j.ok){showToast(t('rt_dl_ok'));}
+      else showToast(t('rt_dl_fail')+(j.msg||t('unknown_reason')));
     })
-    .catch(function(e){console.error('[runtime] 下载失败:',e);showToast('请求失败：'+e.message);});
+    .catch(function(e){console.error('[runtime] 下载失败:',e);showToast(t('rt_req_fail')+e.message);});
 }
 
 // 初始化时检查运行时状态，并定时更新

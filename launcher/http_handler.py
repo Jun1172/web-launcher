@@ -40,9 +40,9 @@ from . import repo as repo_mod
 from .frontend import render_home_html, stub_html, TEMPLATES_DIR
 
 # /api/apps 允许暴露的应用字段白名单（避免把 app.json 中 env 等敏感字段发给前端）
-APP_FIELDS = ("id", "name", "icon", "icon_file", "color", "version", "cmd",
+APP_FIELDS = ("id", "name", "name_en", "icon", "icon_file", "color", "version", "cmd",
               "port", "dock", "group", "system", "changelog", "author",
-              "released", "port_conflict")
+              "released", "port_conflict", "description")
 
 # ── 应用→launcher 上行通知队列 ──
 # 任意 app 可跨源 POST /api/notify 写入；桌面 shell 每 2s 轮询 /api/notify/pending 弹出。

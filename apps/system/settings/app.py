@@ -81,6 +81,9 @@ cursor:pointer;transition:all .15s}
 .btn-primary{background:#5b8cff;color:#fff}
 .btn-ghost{background:rgba(255,255,255,.12);color:#fff}
 .btn:disabled{opacity:.5;cursor:not-allowed}
+.toast{
+.toast{
+.toast{
 .toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);padding:10px 20px;
 border-radius:12px;font-size:13px;font-weight:600;z-index:9999;box-shadow:0 6px 24px rgba(0,0,0,.4);
 animation:fade .18s}
@@ -97,68 +100,124 @@ background:rgba(255,255,255,.05);border-radius:10px}
 <body>
 <div class="header">
   <div>
-    <h1>⚙️ 系统设置</h1>
+    <h1 data-i18n="title">⚙️ 系统设置</h1>
     <div class="sub" id="sub">正在加载…</div>
   </div>
 </div>
 
 <div class="card">
-  <h2>📦 仓库配置</h2>
-  <div class="desc">管理应用商店与 Launcher 自更新所用的仓库地址。保存后立即生效，无需重启 Launcher。切换仓库后请到应用商店刷新验证。</div>
+  <h2 data-i18n="repo_title">📦 仓库配置</h2>
+  <div class="desc" data-i18n="repo_desc">管理应用商店与 Launcher 自更新所用的仓库地址。保存后立即生效，无需重启 Launcher。切换仓库后请到应用商店刷新验证。</div>
 
   <div class="field">
-    <label>仓库地址 (URL)</label>
+    <label data-i18n="label_url">仓库地址 (URL)</label>
     <input type="text" id="url" placeholder="https://example.com" autocomplete="off">
-    <div class="hint">需含 http(s):// 前缀；末尾的 / 会被自动去掉。该地址下的 index.json 列出所有可安装应用。</div>
+    <div class="hint" data-i18n="hint_url">需含 http(s):// 前缀；末尾的 / 会被自动去掉。该地址下的 index.json 列出所有可安装应用。</div>
   </div>
 
   <div class="field">
-    <label>BASIC 认证用户名（可选）</label>
-    <input type="text" id="auth_user" placeholder="无需认证则留空" autocomplete="off">
+    <label data-i18n="label_user">BASIC 认证用户名（可选）</label>
+    <input type="text" id="auth_user" data-i18n-ph="ph_no_auth" placeholder="无需认证则留空" autocomplete="off">
   </div>
 
   <div class="field">
-    <label>BASIC 认证密码（可选）</label>
-    <input type="password" id="auth_pass" placeholder="留空表示不修改已保存的密码" autocomplete="new-password">
-    <div class="hint">密码不再回显。留空 + 用户名不变 = 保持原密码；清空用户名 = 删除认证。</div>
+    <label data-i18n="label_pass">BASIC 认证密码（可选）</label>
+    <input type="password" id="auth_pass" data-i18n-ph="ph_pass" placeholder="留空表示不修改已保存的密码" autocomplete="new-password">
+    <div class="hint" data-i18n="hint_pass">密码不再回显。留空 + 用户名不变 = 保持原密码；清空用户名 = 删除认证。</div>
   </div>
 
   <div class="switch">
     <input type="checkbox" id="verify_ssl">
-    <label for="verify_ssl">校验 SSL 证书（关闭可连自签证书仓库，但有中间人风险）</label>
+    <label for="verify_ssl" data-i18n="label_ssl">校验 SSL 证书（关闭可连自签证书仓库，但有中间人风险）</label>
   </div>
 
   <div class="actions">
-    <button class="btn btn-primary" id="saveBtn">💾 保存配置</button>
-    <button class="btn btn-ghost" id="testBtn">🔌 测试连接</button>
-    <button class="btn btn-ghost" id="reloadBtn">⟳ 重新加载</button>
+    <button class="btn btn-primary" id="saveBtn" data-i18n="btn_save">💾 保存配置</button>
+    <button class="btn btn-ghost" id="testBtn" data-i18n="btn_test">🔌 测试连接</button>
+    <button class="btn btn-ghost" id="reloadBtn" data-i18n="btn_reload">⟳ 重新加载</button>
   </div>
 
   <div class="current" id="current"></div>
 </div>
 
 <script>
+const I18N = {
+  zh: {
+    doc_title:'⚙️ 系统设置', title:'⚙️ 系统设置',
+    loading:'正在加载…', loaded:'已加载当前配置', load_fail:'加载失败',
+    repo_title:'📦 仓库配置',
+    repo_desc:'管理应用商店与 Launcher 自更新所用的仓库地址。保存后立即生效，无需重启 Launcher。切换仓库后请到应用商店刷新验证。',
+    label_url:'仓库地址 (URL)',
+    hint_url:'需含 http(s):// 前缀；末尾的 / 会被自动去掉。该地址下的 index.json 列出所有可安装应用。',
+    label_user:'BASIC 认证用户名（可选）', ph_no_auth:'无需认证则留空',
+    label_pass:'BASIC 认证密码（可选）', ph_pass:'留空表示不修改已保存的密码', ph_auth_set:'已设置（留空保持不变）',
+    hint_pass:'密码不再回显。留空 + 用户名不变 = 保持原密码；清空用户名 = 删除认证。',
+    label_ssl:'校验 SSL 证书（关闭可连自签证书仓库，但有中间人风险）',
+    btn_save:'💾 保存配置', btn_test:'🔌 测试连接', btn_reload:'⟳ 重新加载',
+    cur_effective:'当前生效：', cur_empty:'(空)', ssl_on:'✓ 校验', ssl_off:'✗ 跳过',
+    auth_label:' · 认证: ', pwd_set:'（密码已设置）',
+    err_load:'加载失败：', err_save:'保存失败：', err_req:'请求失败：', err_test:'测试失败：', err_conn:'连不上：',
+    testing:'正在测试连接…', conn_ok:'✅ 连接成功，仓库共 ', conn_ok_apps:' 个应用'
+  },
+  en: {
+    doc_title:'⚙️ System Settings', title:'⚙️ System Settings',
+    loading:'Loading…', loaded:'Configuration loaded', load_fail:'Load failed',
+    repo_title:'📦 Repository',
+    repo_desc:'Manage the repository URL used by the App Store and Launcher self-update. Changes take effect immediately, no restart needed. After switching, refresh the App Store to verify.',
+    label_url:'Repository URL',
+    hint_url:'Must start with http(s)://; trailing / is removed automatically. index.json under this URL lists all installable apps.',
+    label_user:'BASIC auth username (optional)', ph_no_auth:'Leave empty if no auth',
+    label_pass:'BASIC auth password (optional)', ph_pass:'Leave empty to keep saved password', ph_auth_set:'Saved (leave empty to keep)',
+    hint_pass:'Password is never echoed back. Empty + same username = keep password; clear username = remove auth.',
+    label_ssl:'Verify SSL certificates (disable to allow self-signed repos, at MITM risk)',
+    btn_save:'💾 Save', btn_test:'🔌 Test Connection', btn_reload:'⟳ Reload',
+    cur_effective:'Current: ', cur_empty:'(empty)', ssl_on:'✓ verified', ssl_off:'✗ skipped',
+    auth_label:' · Auth: ', pwd_set:' (password set)',
+    err_load:'Load failed: ', err_save:'Save failed: ', err_req:'Request failed: ', err_test:'Test failed: ', err_conn:'Cannot connect: ',
+    testing:'Testing connection…', conn_ok:'✅ Connected, ', conn_ok_apps:' apps in repo'
+  }
+};
+let LANG = new URLSearchParams(location.search).get('lang')||localStorage.getItem('ps_lang')||'zh';
+function t(k){ return (I18N[LANG]&&I18N[LANG][k])||I18N.zh[k]||k; }
+function applyLang(){
+  document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));
+  document.querySelectorAll('[data-i18n-ph]').forEach(e=>e.placeholder=t(e.dataset.i18nPh));
+  document.title = t('doc_title');
+  if(currentCfg) renderCurrent(currentCfg);
+}
+window.addEventListener('message', e=>{
+  const d=e&&e.data;
+  if(d&&d.type==='ps-lang'&&(d.lang==='zh'||d.lang==='en')){
+    LANG=d.lang; try{localStorage.setItem('ps_lang',LANG);}catch(err){}
+    applyLang();
+  }
+});
+
 function toast(msg,type){
-  const t=document.createElement('div');t.className='toast '+(type||'info');t.textContent=msg;
-  document.body.appendChild(t);setTimeout(()=>t.remove(),2600);}
+  const el=document.createElement('div');el.className='toast '+(type||'info');el.textContent=msg;
+  document.body.appendChild(el);setTimeout(()=>el.remove(),2600);}
 
 async function api(path,opts){
   const r=await fetch(LAUNCHER_URL+path,opts||{});
   return r.json();}
 
+let currentCfg=null;
+function renderCurrent(cfg){
+  document.getElementById('auth_pass').placeholder =
+    cfg.auth_set ? t('ph_auth_set') : t('ph_no_auth');
+  document.getElementById('current').innerHTML=t('cur_effective')+'<code>'+String(cfg.url||t('cur_empty')).replace(/<\/?[^>]+>/g,'')+'</code> · SSL '+(cfg.verify_ssl?t('ssl_on'):t('ssl_off'))+(cfg.auth_user?(t('auth_label')+cfg.auth_user+(cfg.auth_set?t('pwd_set'):'')):'');}
 async function loadConfig(){
-  document.getElementById('sub').textContent='正在加载…';
+  document.getElementById('sub').textContent=t('loading');
   try{
     const cfg=await api('/api/repo/config');
+    currentCfg=cfg;
     document.getElementById('url').value=cfg.url||'';
     document.getElementById('auth_user').value=cfg.auth_user||'';
     document.getElementById('auth_pass').value='';
-    document.getElementById('auth_pass').placeholder =
-      cfg.auth_set ? '已设置（留空保持不变）' : '无需认证则留空';
     document.getElementById('verify_ssl').checked=!!cfg.verify_ssl;
-    document.getElementById('current').innerHTML='当前生效：<code>'+String(cfg.url||'(空)').replace(/<\/?[^>]+>/g,'')+'</code> · SSL '+(cfg.verify_ssl?'✓ 校验':'✗ 跳过')+(cfg.auth_user?(' · 认证: '+cfg.auth_user+(cfg.auth_set?'（密码已设置）':'')):'');
-    document.getElementById('sub').textContent='已加载当前配置';
-  }catch(e){toast('加载失败：'+e.message,'err');document.getElementById('sub').textContent='加载失败';}}
+    renderCurrent(cfg);
+    document.getElementById('sub').textContent=t('loaded');
+  }catch(e){toast(t('err_load')+e.message,'err');document.getElementById('sub').textContent=t('load_fail');}}
 
 async function saveConfig(){
   const body={
@@ -170,25 +229,26 @@ async function saveConfig(){
   try{
     const r=await api('/api/repo/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     if(r.ok){toast('✅ '+r.msg,'ok');loadConfig();}
-    else{toast('保存失败：'+r.msg,'err');}
-  }catch(e){toast('请求失败：'+e.message,'err');}
+    else{toast(t('err_save')+r.msg,'err');}
+  }catch(e){toast(t('err_req')+e.message,'err');}
   finally{document.getElementById('saveBtn').disabled=false;}}
 
 async function testConn(){
   document.getElementById('testBtn').disabled=true;
-  toast('正在测试连接…','info');
+  toast(t('testing'),'info');
   try{
     const r=await api('/api/repo');
-    if(r.error){toast('❌ 连不上：'+r.error,'err');return;}
+    if(r.error){toast('❌ '+t('err_conn')+r.error,'err');return;}
     const n=(r.apps||[]).length;
-    toast('✅ 连接成功，仓库共 '+n+' 个应用','ok');
-  }catch(e){toast('❌ 测试失败：'+e.message,'err');}
+    toast(t('conn_ok')+n+t('conn_ok_apps'),'ok');
+  }catch(e){toast('❌ '+t('err_test')+e.message,'err');}
   finally{document.getElementById('testBtn').disabled=false;}}
 
 document.getElementById('saveBtn').addEventListener('click',saveConfig);
 document.getElementById('testBtn').addEventListener('click',testConn);
 document.getElementById('reloadBtn').addEventListener('click',loadConfig);
 
+applyLang();
 loadConfig();
 </script>
 </body>

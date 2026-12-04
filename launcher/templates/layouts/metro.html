@@ -151,7 +151,8 @@ __THEME_BLOCKS__
   <span id="sbTime" style="font-variant-numeric: tabular-nums;">--:--</span>
   <span id="runtimeIndicator" style="display:none;"></span>
   <span class="sbR">
-    <button id="layoutBtn" title="布局编辑">🗂️</button>
+    <button id="layoutBtn" title="布局编辑" data-i18n-title="layout_title">🗂️</button>
+    <button id="langBtn" title="Language">EN</button>
     <svg id="netIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
       <path class="arc" d="M2 8.5C5 5.9 8.4 4.5 12 4.5s7 1.4 10 4"/>
       <path class="arc" d="M5.5 12.5c2-1.8 4.2-2.7 6.5-2.7s4.5.9 6.5 2.7"/>
@@ -174,31 +175,31 @@ __THEME_BLOCKS__
 
 <!-- 最近任务面板 -->
 <div id="recents" class="panel">
-  <div class="pHead"><span>最近任务</span>
-    <span><button id="clearAll">全部清除</button><button id="closeR">▼ 收起</button></span></div>
+  <div class="pHead"><span data-i18n="recents_title">最近任务</span>
+    <span><button id="clearAll" data-i18n="recents_clear">全部清除</button><button id="closeR" data-i18n="recents_collapse">▼ 收起</button></span></div>
   <div id="rCards"></div>
-  <div class="rTip">上滑卡片清除单个 · 空白处下滑关闭 · 点击卡片回到应用</div>
+  <div class="rTip" data-i18n="recents_tip">上滑卡片清除单个 · 空白处下滑关闭 · 点击卡片回到应用</div>
 </div>
 
 <!-- 布局编辑模态 -->
 <div id="layoutMask" class="modalMask">
   <div class="modal" role="dialog" aria-label="布局编辑">
-    <h2>🗂️ 布局编辑</h2>
-    <div style="font-size:13px;color:var(--text-secondary);line-height:1.6">
+    <h2>🗂️ <span data-i18n="layout_title">布局编辑</span></h2>
+    <div style="font-size:13px;color:var(--text-secondary);line-height:1.6" data-i18n-html="layout_desc_metro">
       切换桌面布局风格与配色；勾选 <b style="color:var(--text-primary)">Dock</b> 常驻顶部为大磁贴，勾选 <b style="color:var(--text-primary)">自启</b> 随 launcher 启动在后台运行（不开页面），勾选 <b style="color:var(--danger)">隐藏</b> 从桌面移除；「启动自动进入」选择 launcher 打开后自动展示的应用。所有修改即时生效。
     </div>
     <div class="layoutRow">
-      <div class="themeLabel">📐 布局风格</div>
+      <div class="themeLabel">📐 <span data-i18n="layout_style">布局风格</span></div>
       <div id="layoutPicker" class="layoutList"></div>
     </div>
     <div class="themeRow">
-      <div class="themeLabel">🎨 桌面风格</div>
+      <div class="themeLabel">🎨 <span data-i18n="theme_style">桌面风格</span></div>
       <div id="themeList" class="themeList"></div>
     </div>
     <div id="layList" class="layList"></div>
     <div class="foot">
-      <button class="btnDef" style="margin-right:auto" onclick="toggleAllHidden(true)">全部隐藏</button>
-      <button class="btnDef" onclick="toggleAllHidden(false)">全部显示</button>
+      <button class="btnDef" style="margin-right:auto" onclick="toggleAllHidden(true)" data-i18n="hide_all">全部隐藏</button>
+      <button class="btnDef" onclick="toggleAllHidden(false)" data-i18n="show_all">全部显示</button>
     </div>
   </div>
 </div>
@@ -257,7 +258,7 @@ function tileEl(a, size, idx){
     d.style.animation='tile-pop 0.5s cubic-bezier(0.22,1.2,0.36,1) backwards '+d.style.animationDelay+
       ', tile-shimmer var(--shimmer-t) ease-in-out var(--shimmer-d) infinite';
   }
-  d.innerHTML='<span class="ic">'+iconHtml(a,'app-icon-image')+'</span><span class="name">'+esc(a.name)+'</span>';
+  d.innerHTML='<span class="ic">'+iconHtml(a,'app-icon-image')+'</span><span class="name">'+esc(dispName(a))+'</span>';
   return d;
 }
 

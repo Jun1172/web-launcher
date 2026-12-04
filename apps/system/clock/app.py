@@ -54,7 +54,7 @@ body {
         radial-gradient(at 0% 100%, rgba(34, 211, 238, 0.2) 0px, transparent 50%);
     background-size: 200% 200%;
     animation: aurora 25s ease infinite;
-    display: flex; justify-content: center; align-items: center; padding: 24px;
+    display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 24px;
 }
 @keyframes aurora {
     0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; }
@@ -159,22 +159,23 @@ body {
 }
 .legend-item { display: flex; align-items: center; gap: 6px; }
 .legend-dot { width: 8px; height: 8px; border-radius: 2px; }
+.legend-item { display: flex; align-items: center; gap: 6px; }
 </style></head><body>
 
 <div class="app-container">
     <!-- 秒表卡片 -->
     <div class="card">
         <div class="stopwatch-header">
-            <h2>⏱️ 精准秒表</h2>
-            <p>精确到 0.01 秒 · 支持计次</p>
+            <h2 data-i18n="stop_title">⏱️ 精准秒表</h2>
+            <p data-i18n="stop_sub">精确到 0.01 秒 · 支持计次</p>
         </div>
         <div class="time-display">
             <span id="mainTime">00:00</span><span class="ms" id="msTime">.00</span>
         </div>
         <div class="controls">
             <button class="btn btn-primary" id="btnStart">开始</button>
-            <button class="btn" id="btnLap" disabled>计次</button>
-            <button class="btn btn-danger" id="btnReset" disabled>重置</button>
+            <button class="btn" id="btnLap" data-i18n="lap" disabled>计次</button>
+            <button class="btn btn-danger" id="btnReset" data-i18n="reset" disabled>重置</button>
         </div>
         <div class="laps-container" id="lapsList"></div>
     </div>
@@ -189,22 +190,59 @@ body {
             </div>
         </div>
         <div class="weekdays">
-            <div>日</div><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div>
+            <div data-i18n="wd0">日</div><div data-i18n="wd1">一</div><div data-i18n="wd2">二</div><div data-i18n="wd3">三</div><div data-i18n="wd4">四</div><div data-i18n="wd5">五</div><div data-i18n="wd6">六</div>
         </div>
         <div class="days-grid" id="daysGrid"></div>
         <div class="legend">
-            <div class="legend-item"><div class="legend-dot" style="background:var(--danger)"></div>节假日</div>
-            <div class="legend-item"><div class="legend-dot" style="background:var(--warning)"></div>调休上班</div>
+            <div class="legend-item"><div class="legend-dot" style="background:var(--danger)"></div><span data-i18n="legend_holiday">节假日</span></div>
+            <div class="legend-item"><div class="legend-dot" style="background:var(--warning)"></div><span data-i18n="legend_work">调休上班</span></div>
         </div>
     </div>
 </div>
 
 <script>
+const I18N = {
+  zh: {
+    doc_title:'⏱️ 秒表与日历',
+    stop_title:'⏱️ 精准秒表', stop_sub:'精确到 0.01 秒 · 支持计次',
+    start:'开始', pause:'暂停', resume:'继续', lap:'计次', reset:'重置',
+    legend_holiday:'节假日', legend_work:'调休上班', tag_off:'休', tag_work:'班',
+    wd0:'日', wd1:'一', wd2:'二', wd3:'三', wd4:'四', wd5:'五', wd6:'六'
+  },
+  en: {
+    doc_title:'⏱️ Stopwatch & Calendar',
+    stop_title:'⏱️ Precision Stopwatch', stop_sub:'0.01s precision · Lap support',
+    start:'Start', pause:'Pause', resume:'Resume', lap:'Lap', reset:'Reset',
+    legend_holiday:'Holiday', legend_work:'Adjusted Workday', tag_off:'Off', tag_work:'Work',
+    wd0:'Sun', wd1:'Mon', wd2:'Tue', wd3:'Wed', wd4:'Thu', wd5:'Fri', wd6:'Sat'
+  }
+};
+let LANG = new URLSearchParams(location.search).get('lang')||localStorage.getItem('ps_lang')||'zh';
+function t(k){ return (I18N[LANG]&&I18N[LANG][k])||I18N.zh[k]||k; }
+function applyLang(){
+  document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));
+  document.querySelectorAll('[data-i18n-ph]').forEach(e=>e.placeholder=t(e.dataset.i18nPh));
+  document.title = t('doc_title');
+  $('btnStart').textContent = t(startState);
+  renderCalendar(); renderLaps();
+}
+window.addEventListener('message', e=>{
+  const d=e&&e.data;
+  if(d&&d.type==='ps-lang'&&(d.lang==='zh'||d.lang==='en')){
+    LANG=d.lang; try{localStorage.setItem('ps_lang',LANG);}catch(err){}
+    applyLang();
+  }
+});
+const MONTH_EN = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const HOL_EN = {'元旦':'New Year','春节':'Spring Festival','清明':'Qingming','劳动':'Labour Day','端午':'Dragon Boat','中秋':'Mid-Autumn','国庆':'National Day','调休':'Adjusted Workday'};
 /* ═══════════════════════════════════════════
    1. 毫秒级秒表逻辑 (基于 Date.now 差值)
    ═══════════════════════════════════════════ */
 const $ = id => document.getElementById(id);
 let isRunning = false, startTime = 0, elapsedTime = 0, timerId = null, lapCount = 0;
+let startState = 'start';
+let laps = [];
+function setStartBtn(s){ startState = s; $('btnStart').textContent = t(s); }
 
 function formatTime(ms) {
     const totalSec = Math.floor(ms / 1000);
@@ -217,42 +255,48 @@ function formatTime(ms) {
 function updateDisplay() {
     const now = Date.now();
     const currentMs = elapsedTime + (isRunning ? now - startTime : 0);
-    const t = formatTime(currentMs);
-    $('mainTime').textContent = t.main;
-    $('msTime').textContent = t.ms;
+    const ft = formatTime(currentMs);
+    $('mainTime').textContent = ft.main;
+    $('msTime').textContent = ft.ms;
     if (isRunning) timerId = requestAnimationFrame(updateDisplay);
 }
 
 $('btnStart').onclick = () => {
     if (!isRunning) {
         isRunning = true; startTime = Date.now();
-        $('btnStart').textContent = '暂停'; $('btnStart').classList.remove('btn-primary');
+        setStartBtn('pause'); $('btnStart').classList.remove('btn-primary');
         $('btnLap').disabled = false; $('btnReset').disabled = false;
         updateDisplay();
     } else {
         isRunning = false; elapsedTime += Date.now() - startTime;
-        $('btnStart').textContent = '继续'; $('btnStart').classList.add('btn-primary');
+        setStartBtn('resume'); $('btnStart').classList.add('btn-primary');
         $('btnLap').disabled = true; cancelAnimationFrame(timerId);
     }
 };
 
 $('btnReset').onclick = () => {
     isRunning = false; elapsedTime = 0; lapCount = 0;
-    $('btnStart').textContent = '开始'; $('btnStart').classList.add('btn-primary');
+    setStartBtn('start'); $('btnStart').classList.add('btn-primary');
     $('btnLap').disabled = true; $('btnReset').disabled = true;
-    $('lapsList').innerHTML = '';
+    laps = []; renderLaps();
     cancelAnimationFrame(timerId);
-    const t = formatTime(0); $('mainTime').textContent = t.main; $('msTime').textContent = t.ms;
+    const ft = formatTime(0); $('mainTime').textContent = ft.main; $('msTime').textContent = ft.ms;
 };
 
 $('btnLap').onclick = () => {
     if (!isRunning) return;
     lapCount++;
     const currentMs = elapsedTime + Date.now() - startTime;
-    const t = formatTime(currentMs);
-    const lapHtml = `<div class="lap-item"><span class="lap-name">计次 ${lapCount}</span><span class="lap-time">${t.main}${t.ms}</span></div>`;
-    $('lapsList').insertAdjacentHTML('afterbegin', lapHtml);
+    const ft = formatTime(currentMs);
+    laps.push(`${ft.main}${ft.ms}`);
+    renderLaps();
 };
+
+function renderLaps(){
+    $('lapsList').innerHTML = laps.slice().reverse().map((tm, i) =>
+        `<div class="lap-item"><span class="lap-name">${t('lap')} ${laps.length - i}</span><span class="lap-time">${tm}</span></div>`
+    ).join('');
+}
 
 /* ═══════════════════════════════════════════
    2. 日历与节假日逻辑 (内嵌 2024-2026 数据)
@@ -306,7 +350,7 @@ let currentMonth = new Date().getMonth(); // 0-11
 
 function renderCalendar() {
     const year = currentYear, month = currentMonth;
-    $('calTitle').textContent = `${year}年 ${month + 1}月`;
+    $('calTitle').textContent = LANG === 'en' ? `${MONTH_EN[month]} ${year}` : `${year}年 ${month + 1}月`;
     const grid = $('daysGrid'); grid.innerHTML = '';
     
     const firstDay = new Date(year, month, 1).getDay();
@@ -328,12 +372,12 @@ function renderCalendar() {
         let tagHtml = '';
         if (holiday) {
             const cls = holiday.t === 'h' ? 'tag-holiday' : 'tag-work';
-            const text = holiday.t === 'h' ? '休' : '班';
+            const text = holiday.t === 'h' ? t('tag_off') : t('tag_work');
             tagHtml = `<span class="holiday-tag ${cls}">${text}</span>`;
         }
         
         grid.innerHTML += `
-            <div class="day-cell ${isToday ? 'today' : ''}" title="${holiday ? holiday.n : ''}">
+            <div class="day-cell ${isToday ? 'today' : ''}" title="${holiday ? (LANG === 'en' ? (HOL_EN[holiday.n] || holiday.n) : holiday.n) : ''}">
                 <span class="day-num">${d}</span>
                 ${tagHtml}
             </div>`;
@@ -350,6 +394,7 @@ $('prevMonth').onclick = () => { currentMonth--; if(currentMonth<0){currentMonth
 $('nextMonth').onclick = () => { currentMonth++; if(currentMonth>11){currentMonth=0;currentYear++;} renderCalendar(); };
 
 renderCalendar();
+applyLang();
 </script></body></html>"""
 
 class H(BaseHTTPRequestHandler):

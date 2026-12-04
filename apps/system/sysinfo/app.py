@@ -200,7 +200,7 @@ STATIC_INFO = collect_static()
 # ── 全新旗舰级毛玻璃 UI 模板 ──
 HTML = r"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>📊 系统信息</title>
+<title data-i18n="app_title">📊 系统信息</title>
 <style>
 :root {
     --glass-bg: rgba(255, 255, 255, 0.05);
@@ -362,8 +362,10 @@ header h1 { font-size:20px; font-weight:600; display:flex; align-items:center; g
 </style></head><body>
 
 <header>
-  <h1>📊 系统信息</h1>
-  <button class="btn-refresh" onclick="load(true)">⟳ 刷新数据</button>
+  <h1 data-i18n="app_title">📊 系统信息</h1>
+  <div style="display:flex; gap:8px;">
+    <button class="btn-refresh" onclick="load(true)" data-i18n="refresh">⟳ 刷新数据</button>
+  </div>
 </header>
 
 <div class="metrics" id="dynMetrics"></div>
@@ -372,30 +374,30 @@ header h1 { font-size:20px; font-weight:600; display:flex; align-items:center; g
   <!-- 左侧：系统信息 + 应用 -->
   <div style="display:flex; flex-direction:column; gap:20px;">
     <div class="section">
-      <div class="section-title">🖥️ 版本与系统环境</div>
+      <div class="section-title" data-i18n="sec_env">🖥️ 版本与系统环境</div>
       <div id="staticInfo"></div>
     </div>
     
     <div class="section">
-      <div class="section-title">🛡️ 系统应用 <span class="badge" id="sysN">0</span></div>
+      <div class="section-title"><span data-i18n="sec_sysapps">🛡️ 系统应用</span> <span class="badge" id="sysN">0</span></div>
       <div class="app-grid" id="sysApps"></div>
       
-      <div class="section-title" style="margin-top:24px;">📦 用户应用 <span class="badge" id="usrN">0</span></div>
+      <div class="section-title" style="margin-top:24px;"><span data-i18n="sec_usrapps">📦 用户应用</span> <span class="badge" id="usrN">0</span></div>
       <div class="app-grid" id="usrApps"></div>
     </div>
   </div>
 
   <!-- 右侧：Launcher 更新 -->
   <div class="section" style="height:fit-content; position:sticky; top:24px;">
-    <div class="section-title">🚀 Launcher 系统更新</div>
+    <div class="section-title" data-i18n="sec_update">🚀 Launcher 系统更新</div>
     <div class="upd-compare" id="updGrid"></div>
     <div class="cl-box">
-      <div class="hd">📋 远端更新说明</div>
+      <div class="hd" data-i18n="remote_cl">📋 远端更新说明</div>
       <ul id="updClList" style="margin:0;"></ul>
     </div>
     <div id="updStatus"></div>
     <div class="upd-actions">
-      <button class="btn btn-muted" onclick="checkLauncher()">🔍 检查更新</button>
+      <button class="btn btn-muted" onclick="checkLauncher()" data-i18n="check_update">🔍 检查更新</button>
       <button id="btnUpd" class="btn btn-primary" onclick="doUpdate()" disabled>⬆️ 立即更新</button>
     </div>
   </div>
@@ -405,6 +407,77 @@ header h1 { font-size:20px; font-weight:600; display:flex; align-items:center; g
 const STATIC = __STATIC_JSON__;
 const LAUNCHER_URL = __LAUNCHER_URL_JSON__;
 
+// ===================== 中英文切换 =====================
+const I18N = {
+ zh: {
+  app_title:'📊 系统信息', refresh:'⟳ 刷新数据',
+  sec_env:'🖥️ 版本与系统环境', sec_sysapps:'🛡️ 系统应用', sec_usrapps:'📦 用户应用',
+  sec_update:'🚀 Launcher 系统更新', remote_cl:'📋 远端更新说明',
+  check_update:'🔍 检查更新', update_now:'⬆️ 立即更新', up_to_date:'已是最新版本',
+  updating:'⏳ 更新中…', update_done:'更新完成', update_success:'更新成功', update_fail:'更新失败',
+  no_changelog:'暂无更新说明', no_apps:'暂无应用', tag_sys:'系统', tag_usr:'用户',
+  k_launcher_ver:'Launcher 版本', k_python_ver:'Python 版本', k_os:'操作系统', k_hostname:'主机名',
+  k_cpu_cores:'CPU 核心', cores:'核心', k_processor:'处理器', unknown:'未知',
+  m_cpu:'CPU 使用率', m_mem:'内存占用', m_disk:'磁盘空间', avail:'可用',
+  cur_ver:'当前版本', new_ver:'最新版本', rel_unknown:'发布时间未知',
+  cl_wait:'（等待仓库连接后加载）', cl_none_remote:'远端暂无更新说明',
+  repo_fail:'⚠️ 仓库连接失败：',
+  repo_fail_hint:'<br><small>请检查 config.json 中的 repo.url 或网络配置</small>',
+  new_found:'🔴 检测到新版本 v{v}。<br><small>点击「立即更新」将自动备份并覆盖文件，完成后建议重启 Launcher。</small>',
+  latest_msg:'✅ 当前 v{v} 已是最新版本，无需操作。',
+  checking:'🔍 正在连接 Launcher 检查更新…',
+  confirm_update:'确认立即更新 Launcher？\n\n更新期间会显示下载进度，完成后建议重启 Launcher。',
+  prep:'正在准备更新', connecting:'正在连接仓库…',
+  toast_started:'更新已开始…', toast_ok:'更新成功！', toast_fail:'更新失败',
+  toast_start_fail:'更新启动失败：', err_start_fail:'无法启动更新',
+  exe_hint:'📦 关闭当前程序后，运行下载好的新版 exe 即可完成升级（旧版本保留，可随时切回）',
+  toast_refreshed:'数据已刷新', toast_refresh_fail:'刷新失败，请检查服务状态'
+ },
+ en: {
+  app_title:'📊 System Info', refresh:'⟳ Refresh',
+  sec_env:'🖥️ Version & System Environment', sec_sysapps:'🛡️ System Apps', sec_usrapps:'📦 User Apps',
+  sec_update:'🚀 Launcher Update', remote_cl:'📋 Remote Changelog',
+  check_update:'🔍 Check Update', update_now:'⬆️ Update Now', up_to_date:'Up to date',
+  updating:'⏳ Updating…', update_done:'Update done', update_success:'Update succeeded', update_fail:'Update failed',
+  no_changelog:'No changelog yet', no_apps:'No apps', tag_sys:'Sys', tag_usr:'User',
+  k_launcher_ver:'Launcher Version', k_python_ver:'Python Version', k_os:'Operating System', k_hostname:'Hostname',
+  k_cpu_cores:'CPU Cores', cores:'cores', k_processor:'Processor', unknown:'Unknown',
+  m_cpu:'CPU Usage', m_mem:'Memory Usage', m_disk:'Disk Usage', avail:'free',
+  cur_ver:'Current Version', new_ver:'Latest Version', rel_unknown:'Release date unknown',
+  cl_wait:'(waiting for repository connection)', cl_none_remote:'No remote changelog yet',
+  repo_fail:'⚠️ Repository connection failed: ',
+  repo_fail_hint:'<br><small>Check repo.url in config.json or your network settings</small>',
+  new_found:'🔴 New version v{v} detected.<br><small>Click "Update Now" to back up and overwrite files automatically. Restart Launcher when finished.</small>',
+  latest_msg:'✅ You are on the latest version v{v}. No action needed.',
+  checking:'🔍 Connecting to Launcher to check for updates…',
+  confirm_update:'Update Launcher now?\n\nDownload progress will be shown during the update. Restart Launcher after it completes.',
+  prep:'Preparing update', connecting:'Connecting to repository…',
+  toast_started:'Update started…', toast_ok:'Update succeeded!', toast_fail:'Update failed',
+  toast_start_fail:'Failed to start update: ', err_start_fail:'Unable to start update',
+  exe_hint:'📦 Close this program, then run the downloaded new exe to finish the upgrade (old version is kept, you can switch back anytime)',
+  toast_refreshed:'Data refreshed', toast_refresh_fail:'Refresh failed, check the service status'
+ }
+};
+let LANG = new URLSearchParams(location.search).get('lang')||localStorage.getItem('ps_lang')||'zh';
+function t(k){ return (I18N[LANG]&&I18N[LANG][k])||I18N.zh[k]||k; }
+let LAST=null, UPD_BUSY=false, BTN_KEY='update_now';
+function setUpdBtn(key){ BTN_KEY=key; document.getElementById('btnUpd').textContent=t(key); }
+function applyLang(){
+  document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));
+  document.querySelectorAll('[data-i18n-ph]').forEach(e=>e.placeholder=t(e.dataset.i18nPh));
+  renderStatic();
+  if(LAST){ renderDyn(LAST.dynamic); renderApps(LAST.apps); }
+  if(UPD && !UPD_BUSY) renderLauncherUpdate(UPD);
+  else document.getElementById('btnUpd').textContent = t(BTN_KEY);
+}
+window.addEventListener('message', e=>{
+  const d=e&&e.data;
+  if(d&&d.type==='ps-lang'&&(d.lang==='zh'||d.lang==='en')){
+    LANG=d.lang; try{localStorage.setItem('ps_lang',LANG);}catch(err){}
+    applyLang();
+  }
+});
+
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function iconHtml(a){
   const fallback=esc(a.icon||'📦');
@@ -413,9 +486,9 @@ function iconHtml(a){
   return `<img class="app-icon-image" src="${src}" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='inline'"><span style="display:none">${fallback}</span>`;
 }
 function clUL(text){
-  if(!text) return '<li style="opacity:.4">暂无更新说明</li>';
+  if(!text) return '<li style="opacity:.4">'+t('no_changelog')+'</li>';
   return String(text).split('\n').map(s=>s.trim().replace(/^[-•*]\s*/,'')).filter(Boolean)
-    .map(s=>'<li>'+esc(s)+'</li>').join('') || '<li style="opacity:.4">暂无更新说明</li>';
+    .map(s=>'<li>'+esc(s)+'</li>').join('') || '<li style="opacity:.4">'+t('no_changelog')+'</li>';
 }
 function fmtBytes(n){
   if(n==null) return '—';
@@ -433,12 +506,12 @@ function showToast(msg){
 
 function renderStatic(launcherVersion = STATIC.launcher_version, launcherReleased = STATIC.launcher_released){
   const rows = [
-    ['Launcher 版本', launcherVersion + (launcherReleased ? ' · ' + launcherReleased : '')],
-    ['Python 版本', STATIC.python_version],
-    ['操作系统', STATIC.os + ' (' + STATIC.os_machine + ')'],
-    ['主机名', STATIC.hostname],
-    ['CPU 核心', STATIC.cpu_count + ' 核'],
-    ['处理器', STATIC.processor],
+    [t('k_launcher_ver'), launcherVersion + (launcherReleased ? ' · ' + launcherReleased : '')],
+    [t('k_python_ver'), STATIC.python_version],
+    [t('k_os'), STATIC.os + ' (' + STATIC.os_machine + ')'],
+    [t('k_hostname'), STATIC.hostname],
+    [t('k_cpu_cores'), STATIC.cpu_count + ' ' + t('cores')],
+    [t('k_processor'), STATIC.processor === '未知' ? t('unknown') : STATIC.processor],
   ];
   document.getElementById('staticInfo').innerHTML = rows.map(r => 
     `<div class="info-row"><span class="k">${r[0]}</span><span class="v">${esc(r[1])}</span></div>`
@@ -451,9 +524,9 @@ function renderDyn(d){
   const disk = d.disk || {};
   
   const cards = [
-    { ic:'⚡', label:'CPU 使用率', value: cpuP==null ? '—' : cpuP+'%', sub: STATIC.cpu_count+' 核心', bar: cpuP },
-    { ic:'💾', label:'内存占用', value: mem.percent==null ? '—' : mem.percent+'%', sub: fmtBytes(mem.available)+' 可用 / '+fmtBytes(mem.total), bar: mem.percent },
-    { ic:'📀', label:'磁盘空间', value: disk.percent==null ? '—' : disk.percent+'%', sub: fmtBytes(disk.free)+' 可用 / '+fmtBytes(disk.total), bar: disk.percent },
+    { ic:'⚡', label:t('m_cpu'), value: cpuP==null ? '—' : cpuP+'%', sub: STATIC.cpu_count+' '+t('cores'), bar: cpuP },
+    { ic:'💾', label:t('m_mem'), value: mem.percent==null ? '—' : mem.percent+'%', sub: fmtBytes(mem.available)+' '+t('avail')+' / '+fmtBytes(mem.total), bar: mem.percent },
+    { ic:'📀', label:t('m_disk'), value: disk.percent==null ? '—' : disk.percent+'%', sub: fmtBytes(disk.free)+' '+t('avail')+' / '+fmtBytes(disk.total), bar: disk.percent },
   ];
   
   document.getElementById('dynMetrics').innerHTML = cards.map(c => `
@@ -480,10 +553,10 @@ function renderApps(apps){
           <span class="app-ver">v${esc(a.version || '?')}</span>
         </div>
       </div>
-    `).join('') : '<div style="opacity:.4; font-size:12px; padding:8px 0;">暂无应用</div>';
+    `).join('') : '<div style="opacity:.4; font-size:12px; padding:8px 0;">'+t('no_apps')+'</div>';
   };
-  renderList(apps.system, 'sys', '系统', 'sysApps', 'sysN');
-  renderList(apps.user, 'usr', '用户', 'usrApps', 'usrN');
+  renderList(apps.system, 'sys', t('tag_sys'), 'sysApps', 'sysN');
+  renderList(apps.user, 'usr', t('tag_usr'), 'usrApps', 'usrN');
 }
 
 let UPD = null;
@@ -499,43 +572,43 @@ function renderLauncherUpdate(d){
 
   document.getElementById('updGrid').innerHTML = `
     <div class="upd-cell">
-      <div class="lb">当前版本</div>
+      <div class="lb">${t('cur_ver')}</div>
       <div class="vl">v${esc(local)}</div>
-      <div class="sub">${esc(releasedL || '发布时间未知')}</div>
+      <div class="sub">${esc(releasedL || t('rel_unknown'))}</div>
     </div>
     <div class="upd-cell ${upgradable ? 'new-ver' : ''}">
-      <div class="lb">最新版本</div>
+      <div class="lb">${t('new_ver')}</div>
       <div class="vl">${err ? '—' : ('v' + esc(remote))} ${upgradable ? '✨' : ''}</div>
       <div class="sub">${esc(releasedR)}</div>
     </div>
   `;
 
-  document.getElementById('updClList').innerHTML = d?.changelog_remote 
-    ? clUL(d.changelog_remote) 
-    : `<li style="opacity:.4">${err ? '（等待仓库连接后加载）' : '远端暂无更新说明'}</li>`;
+  document.getElementById('updClList').innerHTML = d?.changelog_remote
+    ? clUL(d.changelog_remote)
+    : `<li style="opacity:.4">${err ? t('cl_wait') : t('cl_none_remote')}</li>`;
 
   const btn = document.getElementById('btnUpd');
   btn.disabled = !upgradable;
   btn.className = 'btn ' + (upgradable ? 'btn-primary' : 'btn-muted');
-  btn.textContent = upgradable ? '⬆️ 立即更新' : '已是最新版本';
+  setUpdBtn(upgradable ? 'update_now' : 'up_to_date');
 
   const status = document.getElementById('updStatus');
   if (err) {
     status.className = 'status-line warn';
-    status.innerHTML = `⚠️ 仓库连接失败：${esc(err)}<br><small>请检查 config.json 中的 repo.url 或网络配置</small>`;
+    status.innerHTML = t('repo_fail') + esc(err) + t('repo_fail_hint');
   } else if (upgradable) {
     status.className = 'status-line warn';
-    status.innerHTML = `🔴 检测到新版本 v${esc(remote)}。<br><small>点击「立即更新」将自动备份并覆盖文件，完成后建议重启 Launcher。</small>`;
+    status.innerHTML = t('new_found').replace('{v}', esc(remote));
   } else {
     status.className = 'status-line ok';
-    status.innerHTML = `✅ 当前 v${esc(local)} 已是最新版本，无需操作。`;
+    status.innerHTML = t('latest_msg').replace('{v}', esc(local));
   }
 }
 
 async function checkLauncher(){
   const st = document.getElementById('updStatus');
   st.className = 'status-line info';
-  st.textContent = '🔍 正在连接 Launcher 检查更新…';
+  st.textContent = t('checking');
   
   try {
     const r = await fetch(LAUNCHER_URL + '/api/launcher/version');
@@ -552,22 +625,23 @@ async function checkLauncher(){
 }
 
 async function doUpdate(){
-  if(!confirm('确认立即更新 Launcher？\n\n更新期间会显示下载进度，完成后建议重启 Launcher。')) return;
+  if(!confirm(t('confirm_update'))) return;
 
   const btn=document.getElementById('btnUpd');
   const st=document.getElementById('updStatus');
+  UPD_BUSY=true;
   btn.disabled=true;
-  btn.textContent='⏳ 更新中…';
+  setUpdBtn('updating');
   st.className='status-line info';
   st.innerHTML='<div class="update-progress">'
-    +'<div class="up-row"><b>正在准备更新</b><span id="upPct">0%</span></div>'
+    +'<div class="up-row"><b>'+t('prep')+'</b><span id="upPct">0%</span></div>'
     +'<div class="up-track"><div class="up-fill" id="upFill"></div></div>'
-    +'<div class="up-stage" id="upStage">正在连接仓库…</div></div>';
-  showToast('更新已开始…');
+    +'<div class="up-stage" id="upStage">'+t('connecting')+'</div></div>';
+  showToast(t('toast_started'));
 
   try{
     const started=await fetch(LAUNCHER_URL+'/api/launcher/update').then(r=>r.json());
-    if(!started.ok){ throw new Error(started.msg||'无法启动更新'); }
+    if(!started.ok){ throw new Error(started.msg||t('err_start_fail')); }
     const timer=setInterval(async()=>{
       try{
         const p=await fetch(LAUNCHER_URL+'/api/launcher/update/progress').then(r=>r.json());
@@ -582,14 +656,14 @@ async function doUpdate(){
           clearInterval(timer);
           if(p.ok){
             st.className='status-line ok';
-            st.innerHTML='✅ '+esc(p.msg||'更新成功')+'<br><b style="color:var(--warning);margin-top:6px;display:inline-block">📦 关闭当前程序后，运行下载好的新版 exe 即可完成升级（旧版本保留，可随时切回）</b>';
-            btn.textContent='更新完成';
-            showToast('更新成功！');
+            st.innerHTML='✅ '+esc(p.msg||t('update_success'))+'<br><b style="color:var(--warning);margin-top:6px;display:inline-block">'+t('exe_hint')+'</b>';
+            setUpdBtn('update_done');
+            showToast(t('toast_ok'));
           }else{
             st.className='status-line warn';
-            st.innerHTML='❌ '+esc(p.msg||'更新失败');
-            btn.disabled=false; btn.textContent='⬆️ 立即更新';
-            showToast('更新失败');
+            st.innerHTML='❌ '+esc(p.msg||t('update_fail'));
+            btn.disabled=false; setUpdBtn('update_now');
+            showToast(t('toast_fail'));
           }
         }
       }catch(e){ console.error(e); }
@@ -597,8 +671,8 @@ async function doUpdate(){
   }catch(e){
     st.className='status-line warn';
     st.textContent='❌ '+e.message;
-    btn.disabled=false; btn.textContent='⬆️ 立即更新';
-    showToast('更新启动失败：'+e.message);
+    btn.disabled=false; setUpdBtn('update_now');
+    showToast(t('toast_start_fail')+e.message);
   }
 }
 
@@ -606,17 +680,19 @@ async function load(showToastMsg = false){
   try {
     const r = await fetch('/api/info');
     const d = await r.json();
+    LAST = d;
     renderDyn(d.dynamic);
     renderApps(d.apps);
-    if(showToastMsg) showToast('数据已刷新');
+    if(showToastMsg) showToast(t('toast_refreshed'));
   } catch(e) {
     console.error(e);
-    if(showToastMsg) showToast('刷新失败，请检查服务状态');
+    if(showToastMsg) showToast(t('toast_refresh_fail'));
   }
 }
 
 // 初始化
 renderStatic();
+applyLang();
 load();
 checkLauncher();
 setInterval(load, 5000); // 5秒轮询一次动态数据，降低频率减轻负担

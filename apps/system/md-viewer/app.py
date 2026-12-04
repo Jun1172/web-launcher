@@ -56,6 +56,7 @@ GROUP_LABELS = {
     "ros": "ROS2",
     "system": "系统",
     "user": "用户",
+    "jigai": "机改工具",
 }
 
 # 目录树中允许展示的文档扩展名（图片在 Markdown 中引用即可，不入树）
@@ -255,7 +256,7 @@ HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>📚 说明书中心</title>
+<title data-i18n="tab_title">📚 说明书中心</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 :root{
@@ -360,8 +361,8 @@ details[open]>summary .arrow{transform:rotate(90deg)}
 <body>
 <div class="app">
   <aside class="sidebar" id="sidebar">
-    <div class="sidebar-head">📚 说明书中心
-      <span class="sub">全部应用说明书 · 统一入口 · :__PORT__</span>
+    <div class="sidebar-head">📚 <span data-i18n="app_title">说明书中心</span>
+      <span class="sub"><span data-i18n="sub_title">全部应用说明书 · 统一入口</span> · :__PORT__</span>
     </div>
     <div id="tree"></div>
   </aside>
@@ -371,11 +372,79 @@ details[open]>summary .arrow{transform:rotate(90deg)}
       <button class="menu-btn" onclick="toggleSidebar()">☰</button>
       <div class="breadcrumb" id="breadcrumb"></div>
     </div>
-    <div class="content"><div class="md" id="content"><div class="loading">加载中…</div></div></div>
+    <div class="content"><div class="md" id="content"><div class="loading" data-i18n="loading">加载中…</div></div></div>
   </main>
 </div>
 
 <script>
+// ===================== 中英文切换 =====================
+const I18N = {
+ zh: {
+  tab_title:'📚 说明书中心',
+  app_title:'说明书中心',
+  sub_title:'全部应用说明书 · 统一入口',
+  loading:'加载中…',
+  empty:'说明书库为空：各应用在 docs/ 放入 .md 或在应用根目录提供 README.md 即可被收录',
+  err_load:'加载失败：',
+  err_tree:'目录加载失败：',
+  err_path:'缺少 path 参数',
+  err_parent:'禁止访问上级目录',
+  err_scope:'路径越界',
+  err_unknown:'未知文档来源',
+  err_notfound:'文件不存在'
+ },
+ en: {
+  tab_title:'📚 Docs Center',
+  app_title:'Docs Center',
+  sub_title:'All app docs · Unified entry',
+  loading:'Loading…',
+  empty:'Doc library is empty: put .md files under docs/ or provide a README.md in the app root to be indexed',
+  err_load:'Failed to load: ',
+  err_tree:'Failed to load directory: ',
+  err_path:'Missing path parameter',
+  err_parent:'Parent directory access is forbidden',
+  err_scope:'Path out of bounds',
+  err_unknown:'Unknown document source',
+  err_notfound:'File not found'
+ }
+};
+let LANG = new URLSearchParams(location.search).get('lang')||localStorage.getItem('ps_lang')||'zh';
+function t(k){ return (I18N[LANG]&&I18N[LANG][k])||I18N.zh[k]||k; }
+// 服务端错误文案 → i18n key 映射（用于错误提示翻译）
+const ERR_KEYS = {
+  '缺少 path 参数':'err_path',
+  '禁止访问上级目录':'err_parent',
+  '路径越界':'err_scope',
+  '未知文档来源':'err_unknown',
+  '文件不存在':'err_notfound'
+};
+// 内容区状态：语言切换时对非文档内容（加载/空/错误）重渲染
+var contentState = {type:'loading'};
+function showLoading(){ contentState={type:'loading'}; document.getElementById('content').innerHTML='<div class="loading">'+t('loading')+'</div>'; }
+function showEmpty(){ contentState={type:'empty'}; document.getElementById('content').innerHTML='<div class="empty">'+t('empty')+'</div>'; }
+function showError(key, raw){ contentState={type:'error', key:key||'', raw:raw||''}; paintError(); }
+function paintError(){
+  var raw = contentState.raw || '';
+  var body = ERR_KEYS[raw] ? t(ERR_KEYS[raw]) : raw;
+  document.getElementById('content').innerHTML =
+    '<div class="error">⚠️ '+escapeHtml(t(contentState.key))+escapeHtml(body)+'</div>';
+}
+function applyLang(){
+  document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));
+  document.querySelectorAll('[data-i18n-ph]').forEach(e=>e.placeholder=t(e.dataset.i18nPh));
+  renderBreadcrumb(currentFile);
+  if(contentState.type==='loading') showLoading();
+  else if(contentState.type==='empty') showEmpty();
+  else if(contentState.type==='error') paintError();
+}
+window.addEventListener('message', e=>{
+  const d=e&&e.data;
+  if(d&&d.type==='ps-lang'&&(d.lang==='zh'||d.lang==='en')){
+    LANG=d.lang; try{localStorage.setItem('ps_lang',LANG);}catch(err){}
+    applyLang();
+  }
+});
+
 // ===================== 极简 Markdown 渲染器 =====================
 // 说明：marked.js 完整库无法离线可靠内嵌，此处自行实现极简渲染器。
 // 当前阅读的文件路径（含来源前缀，如 etws/iqcache-sync/docs/README.md），
@@ -425,14 +494,14 @@ function renderInline(text){
     return '<img src="'+resolveImg(url)+'" alt="'+q(alt)+'"'+(title?' title="'+q(title)+'"':'')+' loading="lazy">';
   });
   // 链接
-  text = text.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, function(m,t,url,title){
+  text = text.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, function(m,txt,url,title){
     if(/^(https?:|data:|\/\/|mailto:|tel:|#)/i.test(url)){
-      return '<a href="'+q(url)+'"'+(title?' title="'+q(title)+'"':'')+' target="_blank" rel="noopener">'+t+'</a>';
+      return '<a href="'+q(url)+'"'+(title?' title="'+q(title)+'"':'')+' target="_blank" rel="noopener">'+txt+'</a>';
     }
     if(/\.(md|markdown|html?)$/i.test(url)){
-      return '<a href="javascript:void(0)" data-md="'+q(resolveMd(url))+'"'+(title?' title="'+q(title)+'"':'')+' onclick="loadFile(this.dataset.md)">'+t+'</a>';
+      return '<a href="javascript:void(0)" data-md="'+q(resolveMd(url))+'"'+(title?' title="'+q(title)+'"':'')+' onclick="loadFile(this.dataset.md)">'+txt+'</a>';
     }
-    return '<a href="'+q(url)+'"'+(title?' title="'+q(title)+'"':'')+' target="_blank" rel="noopener">'+t+'</a>';
+    return '<a href="'+q(url)+'"'+(title?' title="'+q(title)+'"':'')+' target="_blank" rel="noopener">'+txt+'</a>';
   });
   // 还原行内代码
   text = text.replace(/\u0000C(\d+)\u0000/g, function(m,i){ return '<code>'+escapeHtml(codes[+i])+'</code>'; });
@@ -506,22 +575,22 @@ function renderMarkdown(src){
       while(i < lines.length && lines[i].trim()!=='' && lines[i].indexOf('|')!==-1){
         rows.push(parseRow(lines[i])); i++;
       }
-      var t = '<table><thead><tr>';
+      var tbl = '<table><thead><tr>';
       headers.forEach(function(hh,idx){
         var a = aligns[idx];
-        t += '<th'+(a?' style="text-align:'+a+'"':'')+'>'+renderInline(hh)+'</th>';
+        tbl += '<th'+(a?' style="text-align:'+a+'"':'')+'>'+renderInline(hh)+'</th>';
       });
-      t += '</tr></thead><tbody>';
+      tbl += '</tr></thead><tbody>';
       rows.forEach(function(r){
-        t += '<tr>';
+        tbl += '<tr>';
         headers.forEach(function(_,idx){
           var a = aligns[idx];
-          t += '<td'+(a?' style="text-align:'+a+'"':'')+'>'+renderInline(r[idx]||'')+'</td>';
+          tbl += '<td'+(a?' style="text-align:'+a+'"':'')+'>'+renderInline(r[idx]||'')+'</td>';
         });
-        t += '</tr>';
+        tbl += '</tr>';
       });
-      t += '</tbody></table>';
-      out.push(t);
+      tbl += '</tbody></table>';
+      out.push(tbl);
       continue;
     }
 
@@ -613,7 +682,7 @@ function renderBreadcrumb(path){
   var bc = document.getElementById('breadcrumb');
   if(!path){ bc.innerHTML = ''; return; }
   var chain = fileChain[path] || path.split('/');
-  var html = '<span class="bc-root">📚 说明书中心</span>';
+  var html = '<span class="bc-root">📚 '+t('app_title')+'</span>';
   chain.forEach(function(seg){
     html += '<span class="bc-sep">/</span><span class="bc-item">'+escapeHtml(seg)+'</span>';
   });
@@ -635,22 +704,24 @@ function loadFile(path){
   if(/\.html?$/i.test(path || '')){
     wrap.classList.add('htmldoc');
     content.className = 'md';
+    contentState = {type:'ok'};
     var segs = (path || '').split('/').map(encodeURIComponent).join('/');
     content.innerHTML = '<iframe class="html-frame" src="/raw/' + segs + '"></iframe>';
     return;
   }
   wrap.classList.remove('htmldoc');
   content.className = 'md';
-  content.innerHTML = '<div class="loading">加载中…</div>';
+  showLoading();
   fetch('/api/file?path=' + encodeURIComponent(path))
     .then(function(r){ return r.json(); })
     .then(function(data){
-      if(data.error){ content.innerHTML = '<div class="error">⚠️ '+escapeHtml(data.error)+'</div>'; return; }
+      if(data.error){ showError('', data.error); return; }
+      contentState = {type:'ok'};
       content.innerHTML = renderMarkdown(data.content);
       content.scrollTop = 0;
     })
     .catch(function(e){
-      content.innerHTML = '<div class="error">⚠️ 加载失败：'+escapeHtml(e.message)+'</div>';
+      showError('err_load', e.message);
     });
 }
 
@@ -669,12 +740,13 @@ function init(){
       renderTreeNodes(tree.children || [], document.getElementById('tree'));
       var first = findFirstFile(tree);
       if(first) loadFile(first);
-      else document.getElementById('content').innerHTML = '<div class="empty">说明书库为空：各应用在 docs/ 放入 .md 或在应用根目录提供 README.md 即可被收录</div>';
+      else showEmpty();
     })
     .catch(function(e){
-      document.getElementById('content').innerHTML = '<div class="error">⚠️ 目录加载失败：'+escapeHtml(e.message)+'</div>';
+      showError('err_tree', e.message);
     });
 }
+applyLang();
 init();
 </script>
 </body>

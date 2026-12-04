@@ -76,6 +76,7 @@ body {
 /* ── 头部与搜索 ── */
 .header { display:flex; flex-direction:column; gap:16px; margin-bottom:24px; }
 .header-top { display:flex; justify-content:space-between; align-items:center; padding:0 4px; }
+.header-actions { display:flex; gap:8px; align-items:center; }
 .header h1 { font-size:22px; font-weight:700; letter-spacing:-0.5px; display:flex; align-items:center; gap:10px; }
 .header .sub { font-size:13px; color:var(--text-secondary); margin-top:4px; }
 
@@ -159,6 +160,12 @@ body {
 }
 .app-meta { font-size: 11.5px; color: var(--text-secondary); margin-top: 6px; opacity: 0.7; font-variant-numeric: tabular-nums; }
 .app-meta .ver-up { color: var(--warning); font-weight: 600; }
+.app-cl {
+    font-size: 11.5px; color: var(--text-secondary); margin-top: 6px; line-height: 1.6;
+    white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical; overflow: hidden;
+}
+.app-cl .cl-lb { color: var(--warning); font-weight: 600; margin-right: 6px; white-space: nowrap; }
 
 .app-actions { flex-shrink: 0; display: flex; gap: 8px; align-items: center; }
 .btn {
@@ -292,21 +299,23 @@ body {
       <h1>🛒 应用商店</h1>
       <div class="sub" id="sub">正在加载…</div>
     </div>
-    <button class="refresh-btn" onclick="openCodeModal()">🔒 口令</button>
-    <button class="refresh-btn" onclick="loadData()">⟳ 刷新</button>
+    <div class="header-actions">
+      <button class="refresh-btn" data-i18n="passkey" onclick="openCodeModal()">🔒 口令</button>
+      <button class="refresh-btn" data-i18n="refresh" onclick="loadData()">⟳ 刷新</button>
+    </div>
   </div>
   
   <div class="tabs">
-    <div class="tab active" data-tab="all" onclick="switchTab('all')">全部 <span class="count" id="cntAll">0</span></div>
-    <div class="tab" data-tab="installed" onclick="switchTab('installed')">已安装 <span class="count" id="cntInstalled">0</span></div>
-    <div class="tab" data-tab="updates" onclick="switchTab('updates')">可更新 <span class="count" id="cntUpdates">0</span></div>
+    <div class="tab active" data-tab="all" onclick="switchTab('all')"><span data-i18n="tabAll">全部</span> <span class="count" id="cntAll">0</span></div>
+    <div class="tab" data-tab="installed" onclick="switchTab('installed')"><span data-i18n="tabInstalled">已安装</span> <span class="count" id="cntInstalled">0</span></div>
+    <div class="tab" data-tab="updates" onclick="switchTab('updates')"><span data-i18n="tabUpdates">可更新</span> <span class="count" id="cntUpdates">0</span></div>
   </div>
 
   <div class="search-box">
-    <input class="search" id="search" placeholder="搜索应用名称或描述…" oninput="filterApps()">
+    <input class="search" id="search" data-i18n-ph="searchPh" placeholder="搜索应用名称或描述…" oninput="filterApps()">
   </div>
   <div class="group-filter">
-    <label for="groupFilter">应用分组</label>
+    <label for="groupFilter" data-i18n="groupLbl">应用分组</label>
     <select id="groupFilter" onchange="filterGroup()">
       <option value="all">全部分组</option>
     </select>
@@ -323,8 +332,8 @@ body {
     </div>
     <div class="msg" id="confirmMsg"></div>
     <div class="modalFoot">
-      <button class="btnGhost" id="confirmCancel">取消</button>
-      <button class="btnPri" id="confirmOk">确认执行</button>
+      <button class="btnGhost" id="confirmCancel" data-i18n="cancel">取消</button>
+      <button class="btnPri" id="confirmOk" data-i18n="confirmOk">确认执行</button>
     </div>
   </div>
 </div>
@@ -333,18 +342,18 @@ body {
 <div class="modalMask" id="codeMask" role="dialog">
   <div class="modal confirm-modal" style="width:min(460px,92vw)">
     <div class="modalHead" style="margin-bottom: 8px;">
-      <h2 style="margin:0;">🔒 分组口令</h2>
+      <h2 style="margin:0;" data-i18n="codeTitle">🔒 分组口令</h2>
       <button class="x" onclick="closeCodeModal()" aria-label="关闭">×</button>
     </div>
-    <div class="msg" style="font-size:12.5px;color:var(--text-secondary);line-height:1.7">
+    <div class="msg" style="font-size:12.5px;color:var(--text-secondary);line-height:1.7" data-i18n="codeMsg">
       输入分组口令解锁私有应用（例如公司内部分组）。口令只保存在本机。
     </div>
     <div style="display:flex;gap:8px">
-      <input class="search" id="codeInput" placeholder="粘贴口令…" style="padding:10px 14px" onkeydown="if(event.key==='Enter')addCode()">
-      <button class="btn btn-install" onclick="addCode()" style="flex-shrink:0">解锁</button>
+      <input class="search" id="codeInput" data-i18n-ph="codePh" placeholder="粘贴口令…" style="padding:10px 14px" onkeydown="if(event.key==='Enter')addCode()">
+      <button class="btn btn-install" onclick="addCode()" style="flex-shrink:0" data-i18n="unlock">解锁</button>
     </div>
     <div class="sectionBox">
-      <h4>🗝 已保存的口令</h4>
+      <h4 data-i18n="savedCodes">🗝 已保存的口令</h4>
       <div id="codeList" style="font-size:12.5px;color:var(--text-secondary)">加载中…</div>
     </div>
   </div>
@@ -362,12 +371,16 @@ body {
       <button class="x" onclick="closeDetail()" aria-label="关闭">×</button>
     </div>
     <div class="verGrid" id="dVerGrid"></div>
+    <div class="sectionBox" id="dDescBox">
+      <h4 data-i18n="descTitle">📝 应用描述</h4>
+      <div class="clArea" id="dDesc" style="max-height:220px"></div>
+    </div>
     <div class="sectionBox">
-      <h4>📋 更新说明 (Changelog)</h4>
+      <h4 data-i18n="clTitle">📋 更新说明 (Changelog)</h4>
       <div class="clArea"><ul id="dChangelog"></ul></div>
     </div>
     <div class="modalFoot">
-      <button class="btnGhost" onclick="closeDetail()">关闭</button>
+      <button class="btnGhost" onclick="closeDetail()" data-i18n="close">关闭</button>
     </div>
   </div>
 </div>
@@ -375,6 +388,94 @@ body {
 <script>
 const LAUNCHER_URL = window.LAUNCHER_URL || '';
 let repoApps=[], installedApps=[], currentTab='all', searchQuery='', groupQuery='all';
+
+/* ── i18n：?lang= 优先，其次 localStorage，默认中文 ── */
+const I18N = {
+zh:{
+passkey:'🔒 口令', refresh:'⟳ 刷新',
+tabAll:'全部', tabInstalled:'已安装', tabUpdates:'可更新',
+searchPh:'搜索应用名称或描述…', groupLbl:'应用分组', groupAll:'全部分组', unclassified:'未分类',
+loadingSub:'正在连接 Launcher 获取数据…',
+subLine:'共 {n} 个应用 · 已安装 {m} 个', unlockedPart:' · 🔒 已解锁: {g}',
+emptyAll:'还没有应用，去发布第一个吧 🚀', emptyInstalled:'没有安装任何应用',
+emptyUpdates:'所有应用都是最新的 ✨', emptyFilter:'未找到匹配的应用',
+sysTag:'系统', noDesc:'暂无详细描述', noCl:'暂无更新说明', authorLbl:'作者',
+curVer:'当前版本', latestVer:'最新版本', authorCell:'作者', devSub:'开发者', noAuthor:'未标注',
+typeCell:'应用类型', sysType:'🛡️ 系统', userType:'📦 用户',
+onDevice:'已在设备中', notInstalled:'尚未安装', notInstalledV:'未安装', sizeCell:'包体大小',
+descTitle:'📝 应用描述', clTitle:'📋 更新说明 (Changelog)', close:'关闭',
+install:'⬇ 安装', upgrade:'⬆ 升级', uninstall:'✕ 卸载',
+sysBtn:'✓ 系统应用', installedBtn:'✓ 已安装', detailTip:'查看详情',
+newTag:'🆕 更新内容',
+codeTitle:'🔒 分组口令',
+codeMsg:'输入分组口令解锁私有应用（例如公司内部分组）。口令只保存在本机。',
+codePh:'粘贴口令…', unlock:'解锁', savedCodes:'🗝 已保存的口令',
+noCodes:'还没有保存的口令', unlockedLbl:'已解锁', deadLbl:'已失效',
+noGroupLbl:'未解锁任何分组', del:'删除', readFail:'读取失败: ',
+cancel:'取消', confirmOk:'确认执行',
+confirmUninstall:'确认卸载',
+uninstallMsg:'确认卸载「{name}」吗？\n\n• 运行中的进程将被关闭\n• 应用目录及数据将被永久删除',
+installing:'安装中', upgrading:'升级中', uninstalling:'卸载中…',
+verifying:'验证口令…', deleting:'删除口令…', done:'完成',
+opFail:'操作失败：', reqFail:'请求失败：', uninstallFail:'卸载失败：',
+loadFail:'加载失败：{e}<br>请确认 Launcher 正在运行', repoErr:'连不上仓库：',
+storeUpgraded:'✅ 应用商店升级完成，页面将刷新以载入新版本',
+unlockOk:'✅ 解锁成功: ', unlockFail:'口令未解锁任何分组',
+},
+en:{
+passkey:'🔒 Passkey', refresh:'⟳ Refresh',
+tabAll:'All', tabInstalled:'Installed', tabUpdates:'Updates',
+searchPh:'Search apps or descriptions…', groupLbl:'Group', groupAll:'All groups', unclassified:'Uncategorized',
+loadingSub:'Connecting to Launcher…',
+subLine:'{n} apps · {m} installed', unlockedPart:' · 🔒 Unlocked: {g}',
+emptyAll:'No apps yet — publish the first one 🚀', emptyInstalled:'No apps installed',
+emptyUpdates:'Everything is up to date ✨', emptyFilter:'No matching apps',
+sysTag:'System', noDesc:'No description', noCl:'No changelog', authorLbl:'Author',
+curVer:'Installed', latestVer:'Latest', authorCell:'Author', devSub:'Developer', noAuthor:'—',
+typeCell:'Type', sysType:'🛡️ System', userType:'📦 User',
+onDevice:'On device', notInstalled:'Not installed', notInstalledV:'Not installed', sizeCell:'Size',
+descTitle:'📝 Description', clTitle:'📋 Changelog', close:'Close',
+install:'⬇ Install', upgrade:'⬆ Update', uninstall:'✕ Uninstall',
+sysBtn:'✓ System', installedBtn:'✓ Installed', detailTip:'View details',
+newTag:"🆕 What's new",
+codeTitle:'🔒 Group Passkey',
+codeMsg:'Enter a group passkey to unlock private apps (e.g. company-internal groups). The passkey is stored locally only.',
+codePh:'Paste passkey…', unlock:'Unlock', savedCodes:'🗝 Saved passkeys',
+noCodes:'No saved passkeys', unlockedLbl:'Unlocked', deadLbl:'Expired',
+noGroupLbl:'Unlocks no groups', del:'Delete', readFail:'Read failed: ',
+cancel:'Cancel', confirmOk:'Confirm',
+confirmUninstall:'Confirm Uninstall',
+uninstallMsg:'Uninstall "{name}"?\n\n• Running processes will be killed\n• App directory and data will be permanently deleted',
+installing:'Installing', upgrading:'Updating', uninstalling:'Uninstalling…',
+verifying:'Verifying…', deleting:'Deleting…', done:'Done',
+opFail:'Operation failed: ', reqFail:'Request failed: ', uninstallFail:'Uninstall failed: ',
+loadFail:'Load failed: {e}<br>Make sure the Launcher is running', repoErr:'Cannot reach repo: ',
+storeUpgraded:'✅ Store updated — reloading to load the new version',
+unlockOk:'✅ Unlocked: ', unlockFail:'Passkey unlocks no groups',
+}};
+let LANG = new URLSearchParams(location.search).get('lang') || localStorage.getItem('ps_lang') || 'zh';
+if(LANG !== 'en') LANG = 'zh';
+function t(k){ return (I18N[LANG] && I18N[LANG][k]) || I18N.zh[k] || k; }
+function applyLang(){
+  document.querySelectorAll('[data-i18n]').forEach(e => e.textContent = t(e.dataset.i18n));
+  document.querySelectorAll('[data-i18n-ph]').forEach(e => e.placeholder = t(e.dataset.i18nPh));
+}
+window.addEventListener('message', e=>{
+  const d=e&&e.data;
+  if(d&&d.type==='ps-lang'&&(d.lang==='zh'||d.lang==='en')){
+    LANG=d.lang; try{localStorage.setItem('ps_lang',LANG);}catch(err){}
+    applyLang(); renderSub(); updateGroups(); render();
+  }
+});
+/* 应用名：英文模式下优先 name_en */
+function dispName(a){ return (LANG === 'en' && a.name_en) ? a.name_en : a.name; }
+/* 双语描述：description {zh,en} 按当前语言取，缺失时回退 changelog */
+function descOf(a){
+  const d = a.description;
+  let s = d && typeof d === 'object' ? (d[LANG] || d.zh || d.en || '') : (d || '');
+  s = String(s || '').trim();
+  return s || String(a.changelog || '').trim() || t('noDesc');
+}
 
 async function api(path){
   const r = await fetch(LAUNCHER_URL + path);
@@ -391,9 +492,9 @@ function iconHtml(a, cls){
   return `<img class="${c}" src="${src}" alt="" draggable="false" onerror="this.style.display='none';this.nextElementSibling.style.display='inline'"><span class="${c}-fallback" style="display:none">${fallback}</span>`;
 }
 function clUL(text){
-  if(!text) return '<li style="opacity:.4">暂无更新说明</li>';
+  if(!text) return '<li style="opacity:.4">'+t('noCl')+'</li>';
   return String(text).split('\n').map(s=>s.trim().replace(/^[-•*]\s*/,'')).filter(Boolean)
-    .map(s=>'<li>'+esc(s)+'</li>').join('') || '<li style="opacity:.4">暂无更新说明</li>';
+    .map(s=>'<li>'+esc(s)+'</li>').join('') || '<li style="opacity:.4">'+t('noCl')+'</li>';
 }
 function fmtTime(s){if(!s) return '—'; return s.replace('T',' ').slice(0,16);}
 function fmtSize(n){if(!n) return ''; return n<1024?(n+' B'):(n/1024).toFixed(1)+' KB';}
@@ -429,7 +530,7 @@ function clearBusy(){
 
 /* 安装/升级：发出请求后轮询进度，期间进度条实时更新 */
 async function installWithProgress(id, action){
-  setBusy(action === 'upgrade' ? '升级中' : '安装中', true);
+  setBusy(action === 'upgrade' ? t('upgrading') : t('installing'), true);
   const installReq = api('/api/install?id=' + encodeURIComponent(id));
   const timer = setInterval(async () => {
     try{
@@ -439,7 +540,7 @@ async function installWithProgress(id, action){
   }, 400);
   try{
     const r = await installReq;
-    if(r.ok) updateBusy(100, '完成');
+    if(r.ok) updateBusy(100, t('done'));
     return r;
   } finally {
     clearInterval(timer);
@@ -475,25 +576,25 @@ async function loadCodes(){
   const box = document.getElementById('codeList');
   try{
     const r = await api('/api/store/codes');
-    if(!r.codes || !r.codes.length){ box.innerHTML = '还没有保存的口令'; return; }
+    if(!r.codes || !r.codes.length){ box.innerHTML = t('noCodes'); return; }
     box.innerHTML = r.codes.map(c => {
       const gs = (r.unlocked && r.unlocked[c] || []);
       const dead = (r.dead || []).includes(c);
       const badge = gs.length
-        ? `<span style="color:var(--success)">已解锁: ${gs.map(esc).join('、')}</span>`
-        : (dead ? '<span style="color:var(--danger)">已失效</span>' : '<span style="opacity:.6">未解锁任何分组</span>');
+        ? `<span style="color:var(--success)">${t('unlockedLbl')}: ${gs.map(esc).join('、')}</span>`
+        : (dead ? `<span style="color:var(--danger)">${t('deadLbl')}</span>` : `<span style="opacity:.6">${t('noGroupLbl')}</span>`);
       return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--glass-border)">
         <code style="flex:1">${esc(maskCode(c))}</code>${badge}
-        <button class="btn btn-uninstall" style="padding:4px 10px" onclick="removeCode('${esc(c)}')">删除</button>
+        <button class="btn btn-uninstall" style="padding:4px 10px" onclick="removeCode('${esc(c)}')">${t('del')}</button>
       </div>`;
     }).join('');
-  }catch(e){ box.textContent = '读取失败: ' + e.message; }
+  }catch(e){ box.textContent = t('readFail') + e.message; }
 }
 async function addCode(){
   const input = document.getElementById('codeInput');
   const code = input.value.trim();
   if(!code){ input.focus(); return; }
-  setBusy('验证口令…');
+  setBusy(t('verifying'));
   try{
     const r = await fetch(LAUNCHER_URL + '/api/store/codes', {
       method:'POST', headers:{'Content-Type':'application/json'},
@@ -502,17 +603,17 @@ async function addCode(){
     clearBusy();
     input.value = '';
     if(r.groups && r.groups.length){
-      alert('✅ 解锁成功: ' + r.groups.join('、'));
+      alert(t('unlockOk') + r.groups.join('、'));
       closeCodeModal();
       loadData();
     } else {
-      alert(r.msg || '口令未解锁任何分组');
+      alert(r.msg || t('unlockFail'));
       loadCodes();
     }
-  }catch(e){ clearBusy(); alert('请求失败: ' + e.message); }
+  }catch(e){ clearBusy(); alert(t('reqFail') + e.message); }
 }
 async function removeCode(code){
-  setBusy('删除口令…');
+  setBusy(t('deleting'));
   try{
     await fetch(LAUNCHER_URL + '/api/store/codes', {
       method:'POST', headers:{'Content-Type':'application/json'},
@@ -525,11 +626,17 @@ async function removeCode(code){
 }
 
 /* ── 主数据加载 ── */
+let SUB = null;
+function renderSub(){
+  if(!SUB) return;
+  document.getElementById('sub').textContent = t('subLine').replace('{n}', SUB.n).replace('{m}', SUB.m)
+    + (SUB.g.length ? t('unlockedPart').replace('{g}', SUB.g.join('、')) : '');
+}
 async function loadData(){
-  document.getElementById('sub').textContent = '正在连接 Launcher 获取数据…';
+  document.getElementById('sub').textContent = t('loadingSub');
   try{
     const [repo, apps] = await Promise.all([api('/api/repo'), api('/api/apps')]);
-    if(repo.error){ showError('连不上仓库：' + repo.error); return; }
+    if(repo.error){ showError(t('repoErr') + repo.error); return; }
     
     installedApps = apps;
     repoApps = repo.apps.map(m => {
@@ -549,12 +656,12 @@ async function loadData(){
     
     const installedCount = installedApps.filter(a => !a.system).length;
     const privGroups = (repo.private && repo.private.groups) || [];
-    document.getElementById('sub').textContent = `共 ${repoApps.length} 个应用 · 已安装 ${installedCount} 个`
-      + (privGroups.length ? ` · 🔒 已解锁: ${privGroups.join('、')}` : '');
+    SUB = {n: repoApps.length, m: installedCount, g: privGroups};
+    renderSub();
     updateCounts();
     render();
   } catch(e) {
-    showError('加载失败：' + e.message + '<br>请确认 Launcher 正在运行');
+    showError(t('loadFail').replace('{e}', e.message));
   }
 }
 
@@ -593,8 +700,8 @@ function filterGroup(){
 function updateGroups(){
   const select = document.getElementById('groupFilter');
   const current = groupQuery;
-  const groups = [...new Set(repoApps.map(a => a.group || '未分类'))].sort();
-  select.innerHTML = '<option value="all">全部分组</option>' +
+  const groups = [...new Set(repoApps.map(a => a.group || t('unclassified')))].sort();
+  select.innerHTML = `<option value="all">${t('groupAll')}</option>` +
     groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
   select.value = groups.includes(current) ? current : 'all';
   groupQuery = select.value;
@@ -604,20 +711,21 @@ function render(){
   let list = repoApps;
   if(currentTab === 'installed') list = list.filter(a => a.installed);
   else if(currentTab === 'updates') list = list.filter(a => a.upgradable);
-  if(groupQuery !== 'all') list = list.filter(a => (a.group || '未分类') === groupQuery);
+  if(groupQuery !== 'all') list = list.filter(a => (a.group || t('unclassified')) === groupQuery);
   
   if(searchQuery) {
-    list = list.filter(a => a.name.toLowerCase().includes(searchQuery) || (a.changelog && a.changelog.toLowerCase().includes(searchQuery)) || (a.author && a.author.toLowerCase().includes(searchQuery)));
+    list = list.filter(a =>
+      a.name.toLowerCase().includes(searchQuery)
+      || (a.name_en && a.name_en.toLowerCase().includes(searchQuery))
+      || (a.changelog && a.changelog.toLowerCase().includes(searchQuery))
+      || (a.author && a.author.toLowerCase().includes(searchQuery))
+      || descOf(a).toLowerCase().includes(searchQuery));
   }
   
   const box = document.getElementById('list');
   if(!list.length){
-    const messages = {
-      all: '还没有应用，去发布第一个吧 🚀',
-      installed: '没有安装任何应用',
-      updates: '所有应用都是最新的 ✨'
-    };
-    box.innerHTML = `<div class="empty"><div class="empty-icon">📦</div><div class="empty-text">${messages[currentTab] || '未找到匹配的应用'}</div></div>`;
+    const messages = {all: t('emptyAll'), installed: t('emptyInstalled'), updates: t('emptyUpdates')};
+    box.innerHTML = `<div class="empty"><div class="empty-icon">📦</div><div class="empty-text">${messages[currentTab] || t('emptyFilter')}</div></div>`;
     return;
   }
   
@@ -628,7 +736,7 @@ function render(){
 /* ── 应用卡片渲染 ── */
 function renderCard(app){
   const d = document.createElement('div'); d.className = 'app-card';
-  const tag = app.system ? '<span class="app-tag">系统</span>' : '';
+  const tag = app.system ? `<span class="app-tag">${t('sysTag')}</span>` : '';
   
   let verHtml = '';
   if(app.installed) {
@@ -641,34 +749,41 @@ function renderCard(app){
     verHtml = `<span style="opacity:.6">v${app.version}</span>`;
   }
   
-  const desc = esc(app.changelog || '暂无详细描述');
+  const descText = descOf(app);
   let action = '';
   
   if(app.system && app.installed){
     action = app.upgradable
-      ? `<button class="btn btn-upgrade" data-action="upgrade" data-id="${app.id}">⬆ 升级</button>`
-      : `<button class="btn btn-system" disabled>✓ 系统应用</button>`;
+      ? `<button class="btn btn-upgrade" data-action="upgrade" data-id="${app.id}">${t('upgrade')}</button>`
+      : `<button class="btn btn-system" disabled>${t('sysBtn')}</button>`;
   } else if(!app.installed){
-    action = `<button class="btn btn-install" data-action="install" data-id="${app.id}">⬇ 安装</button>`;
+    action = `<button class="btn btn-install" data-action="install" data-id="${app.id}">${t('install')}</button>`;
   } else if(app.upgradable){
     action = `
-      <button class="btn btn-upgrade" data-action="upgrade" data-id="${app.id}">⬆ 升级</button>
-      <button class="btn btn-uninstall" data-action="uninstall" data-id="${app.id}">✕ 卸载</button>`;
+      <button class="btn btn-upgrade" data-action="upgrade" data-id="${app.id}">${t('upgrade')}</button>
+      <button class="btn btn-uninstall" data-action="uninstall" data-id="${app.id}">${t('uninstall')}</button>`;
   } else {
     action = `
-      <button class="btn btn-disabled" disabled>✓ 已安装</button>
-      <button class="btn btn-uninstall" data-action="uninstall" data-id="${app.id}">✕ 卸载</button>`;
+      <button class="btn btn-disabled" disabled>${t('installedBtn')}</button>
+      <button class="btn btn-uninstall" data-action="uninstall" data-id="${app.id}">${t('uninstall')}</button>`;
   }
+  
+  /* 可更新项：版本差异行顺带展示 changelog（desc 已是 changelog 时不重复） */
+  const descIsCl = descText === String(app.changelog || '').trim();
+  const clLine = (app.upgradable && app.changelog && !descIsCl)
+    ? `<div class="app-cl" title="${esc(app.changelog)}"><span class="cl-lb">${t('newTag')}</span>${esc(app.changelog)}</div>`
+    : '';
   
   d.innerHTML = `
     <div class="app-icon" style="background:linear-gradient(135deg, ${app.color}40, ${app.color}15)">${iconHtml(app, 'app-icon-image')}</div>
     <div class="app-info">
-      <div class="app-name">${esc(app.name)} ${tag}</div>
-      <div class="app-desc" title="${esc(app.changelog || '')}">${desc}</div>
-      <div class="app-meta">${app.author ? `<span title="作者：${esc(app.author)}">👤 ${esc(app.author)}</span> · ` : ''}${verHtml} · ${fmtSize(app.size)}</div>
+      <div class="app-name">${esc(dispName(app))} ${tag}</div>
+      <div class="app-desc" title="${esc(descText)}">${esc(descText)}</div>
+      <div class="app-meta">${app.author ? `<span title="${t('authorLbl')}：${esc(app.author)}">👤 ${esc(app.author)}</span> · ` : ''}${verHtml} · ${fmtSize(app.size)}</div>
+      ${clLine}
     </div>
     <div class="app-actions">
-      <button class="btn-info" data-action="detail" data-id="${app.id}" title="查看详情">ⓘ</button>
+      <button class="btn-info" data-action="detail" data-id="${app.id}" title="${t('detailTip')}">ⓘ</button>
       ${action}
     </div>`;
   return d;
@@ -685,20 +800,24 @@ function openDetail(id){
   
   const tag = document.getElementById('dTag');
   tag.style.display = app.system ? 'inline-block' : 'none';
+  tag.textContent = t('sysTag');
   
   const nameEl = document.getElementById('dName');
-  nameEl.innerHTML = esc(app.name) + ' ';
+  nameEl.innerHTML = esc(dispName(app)) + ' ';
   nameEl.appendChild(tag);
   
-  const curV = app.localVersion || '未安装';
+  document.getElementById('dMeta').textContent =
+    `v${app.version}` + (app.author ? ` · 👤 ${app.author}` : '') + (app.group ? ` · ${app.group}` : '');
+  
+  const curV = app.localVersion || t('notInstalledV');
   const latestV = app.version;
   
   const cells = [
-    {lb: '当前版本', vl: curV, sub: app.localReleased ? fmtTime(app.localReleased) : (app.installed ? '已安装' : '—')},
-    {lb: '最新版本', vl: 'v' + latestV, sub: app.released ? fmtTime(app.released) : '—'},
-    {lb: '作者', vl: app.author || '—', sub: app.author ? '开发者' : '未标注'},
-    {lb: '应用类型', vl: app.system ? '🛡️ 系统' : '📦 用户', sub: app.installed ? '已在设备中' : '尚未安装'},
-    {lb: '包体大小', vl: fmtSize(app.size), sub: app.id},
+    {lb: t('curVer'), vl: curV, sub: app.localReleased ? fmtTime(app.localReleased) : (app.installed ? t('onDevice') : '—')},
+    {lb: t('latestVer'), vl: 'v' + latestV, sub: app.released ? fmtTime(app.released) : '—'},
+    {lb: t('authorCell'), vl: app.author || '—', sub: app.author ? t('devSub') : t('noAuthor')},
+    {lb: t('typeCell'), vl: app.system ? t('sysType') : t('userType'), sub: app.installed ? t('onDevice') : t('notInstalled')},
+    {lb: t('sizeCell'), vl: fmtSize(app.size), sub: app.id},
   ];
   
   document.getElementById('dVerGrid').innerHTML = cells.map(c => `
@@ -708,6 +827,7 @@ function openDetail(id){
       <div class="sub">${esc(String(c.sub))}</div>
     </div>`).join('');
     
+  document.getElementById('dDesc').textContent = descOf(app);
   document.getElementById('dChangelog').innerHTML = clUL(app.changelog);
   document.getElementById('detailMask').classList.add('show');
 }
@@ -734,32 +854,32 @@ document.addEventListener('click', async (e) => {
       clearBusy();
       if(r.ok){
         if(id === 'store' && action === 'upgrade'){
-          alert('✅ 应用商店升级完成，页面将刷新以载入新版本');
+          alert(t('storeUpgraded'));
           setTimeout(() => location.reload(), 600); return;
         }
         loadData();
       } else {
-        alert('操作失败：' + r.msg);
+        alert(t('opFail') + r.msg);
       }
     } catch(ex){
       clearBusy();
       if(action === 'upgrade' && id === 'store'){ setTimeout(() => location.reload(), 600); return; }
-      alert('请求失败：' + ex.message);
+      alert(t('reqFail') + ex.message);
     }
     return;
   }
 
   if(action === 'uninstall'){
-    if(!(await showConfirm('确认卸载', `确认卸载「${DETAIL_APP ? DETAIL_APP.name : id}」吗？\n\n• 运行中的进程将被关闭\n• 应用目录及数据将被永久删除`))) return;
+    if(!(await showConfirm(t('confirmUninstall'), t('uninstallMsg').replace('{name}', DETAIL_APP ? dispName(DETAIL_APP) : id)))) return;
     
-    setBusy('卸载中…');
+    setBusy(t('uninstalling'));
     try{
       const r = await api('/api/uninstall?id=' + encodeURIComponent(id));
       clearBusy();
       if(r.ok){ loadData(); }
-      else { alert('卸载失败：' + r.msg); }
+      else { alert(t('uninstallFail') + r.msg); }
     } catch(ex){
-      clearBusy(); alert('请求失败：' + ex.message);
+      clearBusy(); alert(t('reqFail') + ex.message);
     }
     return;
   }
@@ -770,6 +890,7 @@ function showError(msg){
 }
 
 // 初始化
+applyLang();
 loadData();
 </script>
 </body>

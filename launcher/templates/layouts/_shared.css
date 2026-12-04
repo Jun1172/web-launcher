@@ -56,6 +56,14 @@ body::after {
 ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 3px; }
 *:hover::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb-hover); }
 
+/* ── 状态栏语言切换按钮 ── */
+#langBtn {
+    background:transparent; border:1px solid transparent; color:var(--text-primary);
+    cursor:pointer; font-size:12px; font-weight:600; padding:3px 9px; border-radius:8px;
+    transition:all 0.2s ease; letter-spacing:0.5px;
+}
+#langBtn:hover { background:var(--glass-bg-hover); border-color:var(--glass-border-hover); }
+
 /* ── 顶部状态栏 ── */
 #statusbar {
     position:fixed; top:0; left:0; right:0; height:34px; z-index:90;

@@ -67,8 +67,8 @@ body { margin: 0; display: flex; justify-content: center; align-items: center; h
 <body>
 <div class="calc">
   <div class="tabs">
-    <button class="tab active" data-mode="standard" onclick="switchMode('standard')">标准</button>
-    <button class="tab" data-mode="programmer" onclick="switchMode('programmer')">程序员</button>
+    <button class="tab active" data-mode="standard" onclick="switchMode('standard')" data-i18n="tab_standard">标准</button>
+    <button class="tab" data-mode="programmer" onclick="switchMode('programmer')" data-i18n="tab_programmer">程序员</button>
   </div>
   <div class="display">
     <div class="history" id="history"></div>
@@ -83,6 +83,24 @@ body { margin: 0; display: flex; justify-content: center; align-items: center; h
   <div class="buttons" id="buttons"></div>
 </div>
 <script>
+const I18N = {
+  zh: { tab_standard:'标准', tab_programmer:'程序员', error:'错误' },
+  en: { tab_standard:'Standard', tab_programmer:'Programmer', error:'Error' }
+};
+let LANG = new URLSearchParams(location.search).get('lang')||localStorage.getItem('ps_lang')||'zh';
+function t(k){ return (I18N[LANG]&&I18N[LANG][k])||I18N.zh[k]||k; }
+function applyLang(){
+  document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));
+  document.querySelectorAll('[data-i18n-ph]').forEach(e=>e.placeholder=t(e.dataset.i18nPh));
+  updateDisplay();
+}
+window.addEventListener('message', e=>{
+  const d=e&&e.data;
+  if(d&&d.type==='ps-lang'&&(d.lang==='zh'||d.lang==='en')){
+    LANG=d.lang; try{localStorage.setItem('ps_lang',LANG);}catch(err){}
+    applyLang();
+  }
+});
 let mode = 'standard';
 let currentBase = 10;
 let displayValue = '0';
@@ -109,7 +127,7 @@ const programmerKeys = [
 ];
 
 function updateDisplay() {
-  document.getElementById('current').textContent = displayValue;
+  document.getElementById('current').textContent = displayValue === 'Error' ? t('error') : displayValue;
   const hist = document.getElementById('history');
   if (mode === 'programmer') {
     const val = parseInt(displayValue, currentBase);
@@ -180,7 +198,7 @@ function clearAll() {
 
 function switchMode(m) {
   mode = m;
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.mode === m));
+  document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.mode === m));
   document.getElementById('modes').style.display = m === 'programmer' ? 'flex' : 'none';
   renderButtons(); clearAll();
 }
@@ -244,6 +262,7 @@ function renderButtons() {
 }
 
 renderButtons();
+applyLang();
 </script>
 </body>
 </html>"""
